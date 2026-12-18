@@ -13,7 +13,8 @@ voicenote is a work in progress. Everything below works today, but there's no ta
 voicenote adds a mic called "voicenote" to PipeWire. Your real mic is linked straight into it inside the PipeWire graph, so your voice reaches the other side untouched and with no added latency, and the clips you press are mixed in on top.
 
 - A board of pads. Add clips with the file dialog, by dropping files on the window, from a link through yt-dlp, or by typing a line for Piper to speak. Rename, reorder and remove them, and undo a removal.
-- A panel per pad, opened with a right click, with its name, playback mode, hotkey, volume, trim and fades.
+- A panel per pad, opened with a right click, with its name, playback mode, hotkey and volume.
+- An audio editor with a waveform. Drag the start and end, add fades, preview it, then save it as a new pad or in place of the old one. The original file is never changed. Downloads from a link open here before they become a pad.
 - Two volume sliders, one for what others hear and one for what you hear.
 - Loudness matching. Each clip is measured once (EBU R128), so every pad plays at about the same level.
 - Four playback modes per pad. Pressing again can restart the clip, layer another copy, or stop it, or the pad plays only while held.
@@ -56,7 +57,9 @@ Link import needs `yt-dlp` on your PATH (and `ffmpeg` to convert anything that i
 
 1. Start voicenote. A mic called "voicenote" shows up in your sound settings.
 2. Set your default input to voicenote, or pick it as the input in Discord, your game or your call app.
-3. Add sounds and click a pad. Right-click a pad to change how it plays, set its hotkey or trim it.
+3. Add sounds and click a pad. Right-click a pad to change how it plays, set its hotkey or edit its audio.
+
+Downloads, replays, saved speech and edited audio go into a folder you can pick in settings. It's `~/.local/share/voicenote` until you do.
 
 The first time you set a hotkey or a push-to-talk key, KDE asks once to allow it. Text to speech downloads a 63 MB voice (`en_US-lessac-medium`) from Hugging Face the first time, after asking. With a voice effect on, your mic runs through voicenote and reaches the other side about one PipeWire buffer later (around 20 ms at the usual setting). With no effect it stays linked directly.
 
