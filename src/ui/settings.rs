@@ -4,8 +4,8 @@ use iced::widget::text::{Rich, Span};
 use iced::widget::{button, column, pick_list, rich_text, row, rule, space, span, text, toggler};
 use iced::{Alignment, Element, Length};
 
-use super::{BODY, NAME, PADDING, SMALL, TITLE};
-use crate::app::Message;
+use super::{BODY, NAME, PADDING, SMALL, TITLE, hotkey_row};
+use crate::app::{Message, Target};
 use crate::desktop::about;
 use crate::ui::theme::{self, Choice, FontChoice, Fonts, Tone};
 
@@ -18,6 +18,9 @@ pub struct Settings<'a> {
     pub tray_missing: bool,
     pub contributors: Option<&'a Result<Vec<String>, String>>,
     pub author_link: &'a str,
+    pub stop_hotkey: Option<String>,
+    pub capturing_stop: bool,
+    pub hotkey_error: Option<&'a str>,
     pub fonts: Fonts,
 }
 
@@ -110,6 +113,22 @@ impl<'a> Settings<'a> {
             self.tray_missing
                 .then(|| muted("No system tray found, so closing the window quits voicenote.")),
         )
+        .push(field(
+            "Stop all key",
+            hotkey_row(
+                self.stop_hotkey,
+                self.capturing_stop,
+                Target::StopAll,
+                fonts,
+            ),
+        ))
+        .extend(self.hotkey_error.map(|error| {
+            text(format!("Global shortcuts aren't available here. {error}"))
+                .size(SMALL)
+                .font(fonts.regular)
+                .style(theme::text(Tone::Muted))
+                .into()
+        }))
         .push(rule::horizontal(1))
         .push(about)
         .spacing(20)

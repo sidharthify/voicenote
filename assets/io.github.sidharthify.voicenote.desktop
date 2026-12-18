@@ -3,6 +3,6 @@ Type=Application
 Name=voicenote
 Comment=Play sounds into your microphone
 Exec=voicenote
-Icon=voicenote
+Icon=io.github.sidharthify.voicenote
 Categories=AudioVideo;Audio;
 Keywords=soundboard;microphone;sound;

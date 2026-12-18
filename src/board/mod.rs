@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::hash::{BuildHasher, RandomState};
 use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
@@ -7,34 +8,42 @@ use serde::{Deserialize, Serialize};
 use crate::engine::Mode;
 
 pub mod config;
+mod trigger;
+
+pub use trigger::Trigger;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Clip {
     #[serde(skip)]
     pub id: u64,
+    pub key: String,
     pub name: String,
     pub path: PathBuf,
     pub volume: f32,
     pub mode: Mode,
     pub gain: Option<f32>,
+    pub hotkey: Option<Trigger>,
 }
 
 impl Default for Clip {
     fn default() -> Self {
         Self {
             id: 0,
+            key: String::new(),
             name: String::new(),
             path: PathBuf::new(),
             volume: 1.0,
             mode: Mode::Restart,
             gain: None,
+            hotkey: None,
         }
     }
 }
 
 // ids only live for one run. they let the ui and the mixers agree on which
-// clip is which while pads get reordered and removed.
+// clip is which while pads get reordered and removed. keys are saved with the
+// clip and stay the same across runs, which global shortcuts need.
 #[derive(Default)]
 pub struct Board {
     pub clips: Vec<Clip>,
@@ -102,7 +111,12 @@ impl Board {
     fn push(&mut self, clip: Clip) -> u64 {
         let id = self.next_id;
         self.next_id += 1;
-        self.clips.push(Clip { id, ..clip });
+        let key = if clip.key.is_empty() {
+            format!("{:016x}", RandomState::new().hash_one(id))
+        } else {
+            clip.key
+        };
+        self.clips.push(Clip { id, key, ..clip });
         id
     }
 }
@@ -147,6 +161,14 @@ mod tests {
         assert_eq!(board.undo(), Some(1));
         assert_eq!(names(&board), ["a", "b", "c"]);
         assert_eq!(board.undo(), None);
+    }
+
+    #[test]
+    fn keys_are_unique_and_kept() {
+        let board = board(&["a", "b"]);
+        assert_ne!(board.clips[0].key, board.clips[1].key);
+        let reloaded = Board::new(board.clips.clone());
+        assert_eq!(reloaded.clips[0].key, board.clips[0].key);
     }
 
     #[test]

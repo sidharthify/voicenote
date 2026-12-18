@@ -11,18 +11,22 @@ use iced::theme::Mode as SystemMode;
 use iced::widget::{Column, row};
 use iced::{Element, Length, Size, Subscription, Task, Theme, event, window};
 
+use crate::board::Trigger;
 use crate::board::config::{self, Config};
 use crate::board::{Board, Clip};
+use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
 use crate::engine::{Engine, Mics, Mode, Output};
 use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
 use crate::ui::{self, Status};
 
+mod hotkeys;
 mod keys;
 mod tasks;
 mod update;
 
+pub use hotkeys::Target;
 use keys::runtime_event;
 use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
 
@@ -58,7 +62,7 @@ fn window_settings(size: Size) -> window::Settings {
         min_size: Some(Size::new(560.0, 380.0)),
         exit_on_close_request: false,
         platform_specific: window::settings::PlatformSpecific {
-            application_id: "voicenote".into(),
+            application_id: crate::APP_ID.into(),
             ..Default::default()
         },
         ..Default::default()
@@ -115,6 +119,9 @@ pub enum Message {
     Frame,
     Tray(tray::Action),
     SetTray(bool),
+    Hotkey(global::Event),
+    CaptureHotkey(Target),
+    ClearHotkey(Target),
     CloseRequested(window::Id),
     Quit,
 }
@@ -167,6 +174,12 @@ pub struct App {
     panel: bool,
     notice: Option<Notice>,
     expiries: u64,
+    hotkeys: Hotkeys,
+    bindings: Vec<(Binding, Target)>,
+    bound: HashMap<String, String>,
+    hotkey_error: Option<String>,
+    capturing: Option<Target>,
+    stop_hotkey: Option<Trigger>,
 }
 
 impl App {
@@ -180,17 +193,19 @@ impl App {
         } else {
             (None, Task::none())
         };
+        let (hotkeys, hotkey_events) = global::start();
         let (engine, mics) =
             start_engine(config.mic_volume, config.monitor_volume, config.mic.clone());
         let tasks = Task::batch(board.clips.iter().map(load).chain([
             open.discard(),
             tray_actions,
             mics,
+            Task::run(hotkey_events, Message::Hotkey),
             iced::system::theme().map(Message::SystemTheme),
             Task::perform(off_thread(families), Message::Families),
             custom_fonts(),
         ]));
-        let app = Self {
+        let mut app = Self {
             config_path,
             board,
             audio: HashMap::new(),
@@ -219,7 +234,14 @@ impl App {
             panel: false,
             notice: notice.map(Notice::plain),
             expiries: 0,
+            hotkeys,
+            bindings: Vec::new(),
+            bound: HashMap::new(),
+            hotkey_error: None,
+            capturing: None,
+            stop_hotkey: config.stop_hotkey,
         };
+        app.rebind();
         (app, tasks)
     }
 
@@ -252,6 +274,9 @@ impl App {
                 tray_missing: self.keep_in_tray && self.tray.is_none(),
                 contributors: self.contributors.as_ref(),
                 author_link: &self.author_link,
+                stop_hotkey: self.hotkey_label(Target::StopAll),
+                capturing_stop: self.capturing == Some(Target::StopAll),
+                hotkey_error: self.hotkey_error.as_deref(),
                 fonts,
             }
             .view()
@@ -265,7 +290,16 @@ impl App {
             .selected
             .filter(|_| self.panel && !self.settings)
             .and_then(|id| self.board.get(id))
-            .map(|clip| ui::panel(clip, fonts));
+            .map(|clip| {
+                let target = Target::Pad(clip.id);
+                ui::Panel {
+                    clip,
+                    hotkey: self.hotkey_label(target),
+                    capturing: self.capturing == Some(target),
+                    fonts,
+                }
+                .view()
+            });
         layout = layout.push(row![content].extend(panel).height(Length::Fill));
         if self.engine.is_ok() {
             layout = layout.push(ui::status_bar(&self.mics, self.mic.as_deref(), fonts));
@@ -303,6 +337,7 @@ impl App {
             progress: self.progress(clip.id),
             selected: self.selected == Some(clip.id),
             hovered: self.hovered == Some(clip.id),
+            hotkey: self.hotkey_label(Target::Pad(clip.id)),
             fonts: self.fonts,
         }
         .view()

@@ -7,6 +7,8 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::{Category, MenuItem};
 
+use crate::APP_ID;
+
 #[derive(Clone, Copy, Debug)]
 pub enum Action {
     Show,
@@ -27,7 +29,7 @@ struct Tray {
 
 impl ksni::Tray for Tray {
     fn id(&self) -> String {
-        "voicenote".to_owned()
+        APP_ID.to_owned()
     }
 
     fn title(&self) -> String {
@@ -35,7 +37,7 @@ impl ksni::Tray for Tray {
     }
 
     fn icon_name(&self) -> String {
-        "voicenote".to_owned()
+        APP_ID.to_owned()
     }
 
     fn icon_theme_path(&self) -> String {

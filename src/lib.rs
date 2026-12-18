@@ -5,3 +5,5 @@ pub mod board;
 mod desktop;
 pub mod engine;
 mod ui;
+
+pub const APP_ID: &str = "io.github.sidharthify.voicenote";

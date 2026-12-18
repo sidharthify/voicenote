@@ -62,6 +62,7 @@ pub struct Pad<'a> {
     pub progress: Option<f32>,
     pub selected: bool,
     pub hovered: bool,
+    pub hotkey: Option<String>,
     pub fonts: Fonts,
 }
 
@@ -73,7 +74,10 @@ impl<'a> Pad<'a> {
         let ready = matches!(self.status, Status::Ready { .. });
         let name = text(&self.clip.name).size(NAME).font(fonts.medium);
         let (meta, tone) = match self.status {
-            Status::Ready { seconds } => (meta(seconds, self.clip.mode), Tone::Muted),
+            Status::Ready { seconds } => (
+                meta(seconds, self.clip.mode, self.hotkey.as_deref()),
+                Tone::Muted,
+            ),
             Status::Loading => ("Loading".to_owned(), Tone::Muted),
             Status::Missing => ("File missing".to_owned(), Tone::Danger),
             Status::Broken => ("Can't play this file".to_owned(), Tone::Danger),
@@ -115,17 +119,23 @@ impl<'a> Pad<'a> {
     }
 }
 
-fn meta(seconds: f32, mode: Mode) -> String {
+fn meta(seconds: f32, mode: Mode, hotkey: Option<&str>) -> String {
     let length = if seconds < 10.0 {
         format!("{seconds:.1} s")
     } else {
         let seconds = seconds.round() as u32;
         format!("{}:{:02}", seconds / 60, seconds % 60)
     };
-    match MODES.iter().find(|(each, _, _)| *each == mode) {
-        Some((_, _, tag)) if !tag.is_empty() => format!("{length}  ·  {tag}"),
-        _ => length,
-    }
+    let tag = MODES
+        .iter()
+        .find(|(each, _, _)| *each == mode)
+        .map(|(_, _, tag)| *tag)
+        .filter(|tag| !tag.is_empty());
+    [Some(length.as_str()), tag, hotkey]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>()
+        .join("  ·  ")
 }
 
 fn progress<'a>(progress: f32) -> Element<'a, Message> {

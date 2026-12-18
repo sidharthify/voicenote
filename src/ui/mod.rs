@@ -1,9 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use iced::widget::{Row, row, svg, text};
-use iced::{Alignment, Element};
+use iced::widget::{Row, button, row, space, svg, text};
+use iced::{Alignment, Element, Length};
 
-use crate::app::Message;
+use crate::app::{Message, Target};
 use crate::engine::Mode;
 use theme::{Fonts, Tone};
 
@@ -15,7 +15,7 @@ pub mod theme;
 
 pub use bar::{banner, status_bar, top_bar};
 pub use board::{Pad, Status, board, columns, empty};
-pub use panel::{NAME_FIELD, panel};
+pub use panel::{NAME_FIELD, Panel};
 pub use settings::Settings;
 
 pub const PAD_WIDTH: f32 = 176.0;
@@ -71,4 +71,42 @@ fn labeled<'a>(glyph: Icon, label: &'a str, tone: Tone, fonts: Fonts) -> Row<'a,
     ]
     .spacing(8)
     .align_y(Alignment::Center)
+}
+
+// the current key, or a prompt while the next combination is being caught,
+// with buttons to set and clear it.
+fn hotkey_row<'a>(
+    label: Option<String>,
+    capturing: bool,
+    target: Target,
+    fonts: Fonts,
+) -> Element<'a, Message> {
+    let (shown, tone) = match (&label, capturing) {
+        (_, true) => ("Press keys, Esc cancels".to_owned(), Tone::Accent),
+        (Some(label), false) => (label.clone(), Tone::Text),
+        (None, false) => ("None".to_owned(), Tone::Muted),
+    };
+    let set = if label.is_some() { "Change" } else { "Set" };
+    let clear = label.is_some().then(|| {
+        button(text("Clear").size(BODY).font(fonts.regular))
+            .padding([4, 8])
+            .style(theme::quiet)
+            .on_press(Message::ClearHotkey(target))
+            .into()
+    });
+    row![
+        text(shown)
+            .size(BODY)
+            .font(fonts.regular)
+            .style(theme::text(tone)),
+        space().width(Length::Fill),
+        button(text(set).size(BODY).font(fonts.medium))
+            .padding([4, 10])
+            .style(theme::tonal)
+            .on_press(Message::CaptureHotkey(target)),
+    ]
+    .extend(clear)
+    .spacing(6)
+    .align_y(Alignment::Center)
+    .into()
 }

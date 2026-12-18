@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use crate::board::Clip;
+use crate::board::{Clip, Trigger};
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -18,6 +18,7 @@ pub struct Config {
     pub font: Option<String>,
     pub mic: Option<String>,
     pub tray: bool,
+    pub stop_hotkey: Option<Trigger>,
     #[serde(rename = "clip")]
     pub clips: Vec<Clip>,
 }
@@ -32,6 +33,7 @@ impl Default for Config {
             font: None,
             mic: None,
             tray: true,
+            stop_hotkey: None,
             clips: Vec::new(),
         }
     }

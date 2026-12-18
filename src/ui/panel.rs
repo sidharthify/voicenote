@@ -5,8 +5,8 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length};
 
-use super::{BODY, Icon, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, icon};
-use crate::app::Message;
+use super::{BODY, Icon, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, hotkey_row, icon};
+use crate::app::{Message, Target};
 use crate::board::Clip;
 use crate::ui::theme::{self, Fonts, Tone};
 
@@ -14,97 +14,117 @@ pub const NAME_FIELD: &str = "pad-name";
 
 // everything about one pad lives here instead of in a popup, so new options
 // get a row of their own instead of crowding a menu.
-pub fn panel<'a>(clip: &'a Clip, fonts: Fonts) -> Element<'a, Message> {
-    let id = clip.id;
-    let heading = |label: &'a str| {
-        text(label)
-            .size(SMALL)
-            .font(fonts.medium)
-            .style(theme::text(Tone::Muted))
-    };
+pub struct Panel<'a> {
+    pub clip: &'a Clip,
+    pub hotkey: Option<String>,
+    pub capturing: bool,
+    pub fonts: Fonts,
+}
 
-    let header = row![
-        text_input("Name", &clip.name)
-            .id(NAME_FIELD)
-            .size(NAME)
-            .font(fonts.medium)
-            .padding([6, 8])
-            .on_input(move |name| Message::Rename(id, name))
-            .on_submit(Message::Save),
-        button(icon(Icon::Close, 16.0, Tone::Text))
-            .padding(6)
-            .style(theme::quiet)
-            .on_press(Message::ClosePanel),
-    ]
-    .spacing(8)
-    .align_y(Alignment::Center);
-    let file = clip.path.file_name().unwrap_or_default();
-    let path = text(file.to_string_lossy().into_owned())
-        .size(SMALL)
-        .font(fonts.regular)
-        .style(theme::text(Tone::Muted));
-
-    let modes = MODES.map(|(mode, label, _)| {
-        let tone = if clip.mode == mode {
-            Tone::Accent
-        } else {
-            Tone::Text
-        };
-        button(
+impl<'a> Panel<'a> {
+    pub fn view(self) -> Element<'a, Message> {
+        let Self {
+            clip,
+            hotkey,
+            capturing,
+            fonts,
+        } = self;
+        let id = clip.id;
+        let heading = |label: &'a str| {
             text(label)
-                .size(BODY)
-                .font(fonts.regular)
-                .style(theme::text(tone)),
-        )
-        .width(Length::Fill)
-        .padding([6, 8])
-        .style(theme::quiet)
-        .on_press(Message::SetMode(id, mode))
-        .into()
-    });
+                .size(SMALL)
+                .font(fonts.medium)
+                .style(theme::text(Tone::Muted))
+        };
 
-    let volume = row![
-        slider(0.0..=1.0, clip.volume, move |volume| {
-            Message::SetClipVolume(id, volume)
-        })
-        .step(0.01_f32)
-        .style(theme::slider)
-        .on_release(Message::Save),
-        text(format!("{:.0}%", clip.volume * 100.0))
+        let header = row![
+            text_input("Name", &clip.name)
+                .id(NAME_FIELD)
+                .size(NAME)
+                .font(fonts.medium)
+                .padding([6, 8])
+                .on_input(move |name| Message::Rename(id, name))
+                .on_submit(Message::Save),
+            button(icon(Icon::Close, 16.0, Tone::Text))
+                .padding(6)
+                .style(theme::quiet)
+                .on_press(Message::ClosePanel),
+        ]
+        .spacing(8)
+        .align_y(Alignment::Center);
+        let file = clip.path.file_name().unwrap_or_default();
+        let path = text(file.to_string_lossy().into_owned())
             .size(SMALL)
             .font(fonts.regular)
-            .width(40),
-    ]
-    .spacing(10)
-    .align_y(Alignment::Center);
+            .style(theme::text(Tone::Muted));
 
-    let remove = button(
-        text("Remove pad")
-            .size(BODY)
-            .font(fonts.medium)
-            .style(theme::text(Tone::Danger)),
-    )
-    .padding([6, 8])
-    .style(theme::quiet)
-    .on_press(Message::Remove(id));
+        let modes = MODES.map(|(mode, label, _)| {
+            let tone = if clip.mode == mode {
+                Tone::Accent
+            } else {
+                Tone::Text
+            };
+            button(
+                text(label)
+                    .size(BODY)
+                    .font(fonts.regular)
+                    .style(theme::text(tone)),
+            )
+            .width(Length::Fill)
+            .padding([6, 8])
+            .style(theme::quiet)
+            .on_press(Message::SetMode(id, mode))
+            .into()
+        });
 
-    let body = column![
-        column![header, path].spacing(4),
-        column![heading("When pressed"), Column::from_iter(modes)].spacing(6),
-        column![heading("Volume"), volume].spacing(8),
-        rule::horizontal(1),
-        remove,
-    ]
-    .spacing(20)
-    .padding(PADDING);
+        let volume = row![
+            slider(0.0..=1.0, clip.volume, move |volume| {
+                Message::SetClipVolume(id, volume)
+            })
+            .step(0.01_f32)
+            .style(theme::slider)
+            .on_release(Message::Save),
+            text(format!("{:.0}%", clip.volume * 100.0))
+                .size(SMALL)
+                .font(fonts.regular)
+                .width(40),
+        ]
+        .spacing(10)
+        .align_y(Alignment::Center);
 
-    row![
-        rule::vertical(1),
-        container(scrollable(body).direction(scrollable::Direction::Vertical(
-            scrollable::Scrollbar::new().width(4).scroller_width(4),
-        )))
-        .width(PANEL_WIDTH)
-        .height(Length::Fill),
-    ]
-    .into()
+        let remove = button(
+            text("Remove pad")
+                .size(BODY)
+                .font(fonts.medium)
+                .style(theme::text(Tone::Danger)),
+        )
+        .padding([6, 8])
+        .style(theme::quiet)
+        .on_press(Message::Remove(id));
+
+        let body = column![
+            column![header, path].spacing(4),
+            column![heading("When pressed"), Column::from_iter(modes)].spacing(6),
+            column![
+                heading("Hotkey"),
+                hotkey_row(hotkey, capturing, Target::Pad(id), fonts),
+            ]
+            .spacing(8),
+            column![heading("Volume"), volume].spacing(8),
+            rule::horizontal(1),
+            remove,
+        ]
+        .spacing(20)
+        .padding(PADDING);
+
+        row![
+            rule::vertical(1),
+            container(scrollable(body).direction(scrollable::Direction::Vertical(
+                scrollable::Scrollbar::new().width(4).scroller_width(4),
+            )))
+            .width(PANEL_WIDTH)
+            .height(Length::Fill),
+        ]
+        .into()
+    }
 }

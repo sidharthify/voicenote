@@ -182,10 +182,15 @@ impl super::App {
                 }
             }
             Message::Key(event) => {
-                if let Some(message) = self.shortcut(event) {
+                if let Some(target) = self.capturing {
+                    self.capture(target, event);
+                } else if let Some(message) = self.shortcut(event) {
                     return self.update(message);
                 }
             }
+            Message::Hotkey(event) => return self.hotkey_event(event),
+            Message::CaptureHotkey(target) => self.capturing = Some(target),
+            Message::ClearHotkey(target) => self.set_hotkey(target, None),
             Message::Resized(size) => self.window = size,
             Message::Frame => {
                 let finished: Vec<u64> = self
@@ -360,8 +365,10 @@ impl super::App {
             theme: self.theme.to_string(),
             font: self.font.0.clone(),
             tray: self.keep_in_tray,
+            stop_hotkey: self.stop_hotkey.clone(),
             clips: self.board.clips.clone(),
         };
+        self.rebind();
         if let Err(error) = config::save(&self.config_path, &config) {
             self.notice = Some(Notice::plain(format!("Couldn't save the board. {error:#}")));
         }
