@@ -103,17 +103,16 @@ pub(super) fn custom_fonts() -> Task<Message> {
     Task::future(read).then(|files| Task::batch(files.into_iter().map(font::load)).discard())
 }
 
-pub(super) async fn pick_font() -> Result<(Vec<u8>, String), String> {
+// nothing comes back when the dialog is cancelled.
+pub(super) async fn pick_font() -> Option<Result<(Vec<u8>, String), String>> {
     let file = rfd::AsyncFileDialog::new()
         .set_title("Add font file")
         .add_filter("Font", &["ttf", "otf"])
         .pick_file()
-        .await
-        .ok_or_else(|| "No font file picked.".to_owned())?;
+        .await?;
     let path = file.path().to_owned();
-    off_thread(move || install_font(&path))
-        .await
-        .map_err(|error| format!("Couldn't add that font. {error:#}"))
+    let installed = off_thread(move || install_font(&path)).await;
+    Some(installed.map_err(|error| format!("Couldn't add that font. {error:#}")))
 }
 
 pub(super) fn install_font(path: &Path) -> Result<(Vec<u8>, String)> {

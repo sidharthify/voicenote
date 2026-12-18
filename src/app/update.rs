@@ -255,7 +255,8 @@ impl super::App {
                     .collect();
             }
             Message::AddFont => return Task::perform(pick_font(), Message::FontAdded),
-            Message::FontAdded(Ok((bytes, family))) => {
+            Message::FontAdded(None) => {}
+            Message::FontAdded(Some(Ok((bytes, family)))) => {
                 let choice = FontChoice(Some(family));
                 if !self.families.contains(&choice) {
                     self.families.push(choice.clone());
@@ -263,7 +264,7 @@ impl super::App {
                 let load = font::load(bytes).discard();
                 return load.chain(Task::done(Message::SetFont(choice)));
             }
-            Message::FontAdded(Err(error)) => self.font_note = Some(error),
+            Message::FontAdded(Some(Err(error))) => self.font_note = Some(error),
             Message::Save => self.save(),
             Message::Retry => {
                 let (engine, mics) = start_engine(

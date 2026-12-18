@@ -169,7 +169,7 @@ pub enum Message {
     SetFont(FontChoice),
     Families(Vec<String>),
     AddFont,
-    FontAdded(Result<(Vec<u8>, String), String>),
+    FontAdded(Option<Result<(Vec<u8>, String), String>>),
     Save,
     Retry,
     Dismiss,
