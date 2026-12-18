@@ -9,6 +9,17 @@
       pkgs = nixpkgs.legacyPackages.${system};
       nativeBuildInputs = [ pkgs.pkg-config pkgs.rustPlatform.bindgenHook ];
       buildInputs = [ pkgs.pipewire ];
+      # winit and wgpu dlopen these at runtime instead of linking them
+      runtimeLibs = with pkgs; [
+        wayland
+        libxkbcommon
+        vulkan-loader
+        libGL
+        libx11
+        libxcursor
+        libxi
+        libxrandr
+      ];
     in
     {
       packages.${system}.default = pkgs.rustPlatform.buildRustPackage {
@@ -17,6 +28,9 @@
         src = ./.;
         cargoLock.lockFile = ./Cargo.lock;
         inherit nativeBuildInputs buildInputs;
+        postFixup = ''
+          patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibs} $out/bin/voicenote
+        '';
       };
 
       devShells.${system}.default = pkgs.mkShell {
@@ -28,6 +42,7 @@
           pkgs.rustfmt
           pkgs.rust-analyzer
         ];
+        LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
       };
     };
 }
