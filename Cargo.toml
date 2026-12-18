@@ -10,8 +10,10 @@ repository = "https://github.com/sidharthify/voicenote"
 anyhow = "1"
 dirs = "7"
 ebur128 = "0.1"
+fontdb = "0.23"
 futures-channel = "0.3"
-iced = "0.14"
+iced = { version = "0.14", features = ["svg"] }
+open = "5"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rfd = "0.18"
 rtrb = "0.4"
@@ -19,6 +21,7 @@ rubato = "5"
 serde = { version = "1", features = ["derive"] }
 symphonia = { version = "0.6", features = ["all-codecs", "all-formats"] }
 toml = "1"
+ureq = { version = "3", features = ["json"] }
 
 [dev-dependencies]
 hound = "3"

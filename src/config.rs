@@ -14,6 +14,9 @@ pub struct Config {
     pub mic_volume: f32,
     pub monitor_volume: f32,
     pub window: [f32; 2],
+    pub theme: String,
+    pub font: Option<String>,
+    pub mic: Option<String>,
     #[serde(rename = "clip")]
     pub clips: Vec<Clip>,
 }
@@ -23,7 +26,10 @@ impl Default for Config {
         Self {
             mic_volume: 1.0,
             monitor_volume: 0.5,
-            window: [900.0, 600.0],
+            window: [960.0, 640.0],
+            theme: "Follow system".to_owned(),
+            font: None,
+            mic: None,
             clips: Vec::new(),
         }
     }

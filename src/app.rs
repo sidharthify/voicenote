@@ -1,48 +1,62 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::collections::HashMap;
+use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
+use anyhow::{Context, Result};
 use iced::futures::channel::oneshot;
 use iced::keyboard::{self, Key, key::Named};
+use iced::theme::Mode as SystemMode;
 use iced::widget::{Column, mouse_area, opaque, operation, pin, space, stack};
-use iced::{Element, Event, Length, Point, Size, Subscription, Task, event, window};
+use iced::{Element, Event, Length, Point, Size, Subscription, Task, Theme, event, font, window};
 
 use crate::board::{Board, Clip};
 use crate::clip::{CHANNELS, RATE};
 use crate::config::{self, Config};
-use crate::engine::{Command, Engine, Mode, Output};
-use crate::{clip, ui};
+use crate::engine::{Command, Engine, Mics, Mode, Output};
+use crate::theme::{Choice, DEFAULT_FAMILY, FONT_FILES, FontChoice, Fonts};
+use crate::ui::{self, MicChoice, Status};
+use crate::{about, clip};
 
 const AUDIO: &[&str] = &[
     "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "caf", "mka", "webm",
 ];
 const BAR_HEIGHT: f32 = 80.0;
+const UNDO_TIME: Duration = Duration::from_secs(4);
 
 pub fn run() -> iced::Result {
     let path = config::path();
     let (config, notice) = config::load(&path);
-    let [width, height] = config.window;
-    iced::application(
+    let fonts = Fonts::new(&FontChoice(config.font.clone()));
+    let mut app = iced::daemon(
         move || App::new(path.clone(), config.clone(), notice.clone()),
         App::update,
         App::view,
     )
     .title("voicenote")
+    .theme(App::theme)
     .subscription(App::subscription)
-    .window(window::Settings {
-        size: Size::new(width, height),
-        min_size: Some(Size::new(420.0, 340.0)),
+    .default_font(fonts.regular);
+    for file in FONT_FILES {
+        app = app.font(file);
+    }
+    app.run()
+}
+
+fn window_settings(size: Size) -> window::Settings {
+    window::Settings {
+        size,
+        min_size: Some(Size::new(560.0, 380.0)),
         exit_on_close_request: false,
         platform_specific: window::settings::PlatformSpecific {
             application_id: "voicenote".into(),
             ..Default::default()
         },
         ..Default::default()
-    })
-    .run()
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -60,6 +74,7 @@ pub enum Message {
     Loaded(u64, Audio, Option<f32>),
     Press(u64),
     Release(u64),
+    Hover(Option<u64>),
     Step(isize),
     OpenMenu(u64),
     MenuFromKeyboard,
@@ -73,23 +88,50 @@ pub enum Message {
     SetClipVolume(u64, f32),
     Shift(u64, isize),
     Remove(u64),
-    Undo,
+    Undo(usize),
     StopAll,
     SetVolume(Output, f32),
+    Mics(Mics),
+    SetMic(MicChoice),
+    ToggleSettings,
+    Contributors(Result<Vec<String>, String>),
+    AuthorLink(String),
+    Open(String),
+    SetTheme(Choice),
+    SystemTheme(SystemMode),
+    SetFont(FontChoice),
+    Families(Vec<String>),
+    AddFont,
+    FontAdded(Result<(Vec<u8>, String), String>),
     Save,
     Retry,
     Dismiss,
+    Expire(u64),
     Escape,
     Key(keyboard::Event),
     Resized(Size),
     Frame,
+    CloseRequested(window::Id),
     Quit,
 }
 
+// removed counts the pads taken off while this notice showed, and its undo
+// brings all of them back. a notice with an expiry goes away by itself once
+// the timer with the same number fires, so an older timer leaves it be.
 struct Notice {
     text: String,
-    action: &'static str,
-    message: Message,
+    removed: usize,
+    expiry: Option<u64>,
+}
+
+impl Notice {
+    fn plain(text: String) -> Self {
+        Self {
+            text,
+            removed: 0,
+            expiry: None,
+        }
+    }
 }
 
 pub struct App {
@@ -98,42 +140,77 @@ pub struct App {
     audio: HashMap<u64, Audio>,
     playing: HashMap<u64, Instant>,
     engine: Result<Engine, String>,
+    mic: Option<String>,
+    mics: Mics,
     mic_volume: f32,
     monitor_volume: f32,
+    theme: Choice,
+    system: SystemMode,
+    font: FontChoice,
+    fonts: Fonts,
+    families: Vec<FontChoice>,
+    font_note: Option<String>,
+    settings: bool,
+    contributors: Option<Result<Vec<String>, String>>,
+    author_link: String,
+    about_requested: bool,
     window: Size,
     selected: Option<u64>,
+    hovered: Option<u64>,
     menu: Option<(u64, Point)>,
     renaming: Option<(u64, String)>,
     cursor: Point,
     scroll: f32,
     notice: Option<Notice>,
+    expiries: u64,
 }
 
 impl App {
     fn new(config_path: PathBuf, config: Config, notice: Option<String>) -> (Self, Task<Message>) {
         let board = Board::new(config.clips);
-        let loads = Task::batch(board.clips.iter().map(load));
+        let font = FontChoice(config.font);
+        let window = Size::new(config.window[0], config.window[1]);
+        let (_, open) = window::open(window_settings(window));
+        let (engine, mics) =
+            start_engine(config.mic_volume, config.monitor_volume, config.mic.clone());
+        let tasks = Task::batch(board.clips.iter().map(load).chain([
+            open.discard(),
+            mics,
+            iced::system::theme().map(Message::SystemTheme),
+            Task::perform(off_thread(families), Message::Families),
+            custom_fonts(),
+        ]));
         let app = Self {
             config_path,
             board,
             audio: HashMap::new(),
             playing: HashMap::new(),
-            engine: start_engine(config.mic_volume, config.monitor_volume),
+            engine,
+            mic: config.mic,
+            mics: Mics::default(),
             mic_volume: config.mic_volume,
             monitor_volume: config.monitor_volume,
-            window: Size::new(config.window[0], config.window[1]),
+            theme: Choice::from_name(&config.theme),
+            system: SystemMode::None,
+            fonts: Fonts::new(&font),
+            font,
+            families: vec![FontChoice::default()],
+            font_note: None,
+            settings: false,
+            contributors: None,
+            author_link: about::profile(about::AUTHOR),
+            about_requested: false,
+            window,
             selected: None,
+            hovered: None,
             menu: None,
             renaming: None,
             cursor: Point::ORIGIN,
             scroll: 0.0,
-            notice: notice.map(|text| Notice {
-                text,
-                action: "Dismiss",
-                message: Message::Dismiss,
-            }),
+            notice: notice.map(Notice::plain),
+            expiries: 0,
         };
-        (app, loads)
+        (app, tasks)
     }
 
     fn update(&mut self, message: Message) -> Task<Message> {
@@ -152,13 +229,16 @@ impl App {
                 self.audio.insert(id, audio);
             }
             Message::Press(id) => {
+                self.finish_rename();
                 self.selected = Some(id);
                 self.menu = None;
                 self.play(id);
             }
             Message::Release(id) => self.release(id),
+            Message::Hover(id) => self.hovered = id,
             Message::Step(step) => self.selected = self.neighbour(step).or(self.selected),
             Message::OpenMenu(id) => {
+                self.finish_rename();
                 self.selected = Some(id);
                 self.menu = Some((id, self.cursor));
             }
@@ -174,6 +254,7 @@ impl App {
             Message::CursorMoved(point) => self.cursor = point,
             Message::Scrolled(offset) => self.scroll = offset,
             Message::StartRename(id) => {
+                self.finish_rename();
                 let Some(clip) = self.board.get(id) else {
                     return Task::none();
                 };
@@ -187,15 +268,7 @@ impl App {
                     *name = value;
                 }
             }
-            Message::FinishRename => {
-                if let Some((id, name)) = self.renaming.take()
-                    && let Some(clip) = self.board.get_mut(id)
-                    && !name.trim().is_empty()
-                {
-                    clip.name = name.trim().to_owned();
-                    self.save();
-                }
-            }
+            Message::FinishRename => self.finish_rename(),
             Message::SetMode(id, mode) => {
                 if let Some(clip) = self.board.get_mut(id) {
                     clip.mode = mode;
@@ -211,9 +284,10 @@ impl App {
                 self.board.shift(id, by);
                 self.save();
             }
-            Message::Remove(id) => self.remove(id),
-            Message::Undo => {
-                if let Some(id) = self.board.undo() {
+            Message::Remove(id) => return self.remove(id),
+            Message::Undo(count) => {
+                let restored: Vec<u64> = (0..count).map_while(|_| self.board.undo()).collect();
+                if let Some(&id) = restored.last() {
                     self.selected = Some(id);
                     self.notice = None;
                     self.save();
@@ -232,14 +306,93 @@ impl App {
                     engine.set_volume(output, volume);
                 }
             }
+            Message::Mics(mics) => self.mics = mics,
+            Message::SetMic(choice) => {
+                if let Ok(engine) = &self.engine {
+                    engine.use_mic(choice.name.clone());
+                }
+                self.mic = choice.name;
+                self.save();
+            }
+            Message::ToggleSettings => {
+                self.settings = !self.settings;
+                self.menu = None;
+                if self.settings && !self.about_requested {
+                    self.about_requested = true;
+                    let contributors =
+                        off_thread(|| about::contributors().map_err(|error| format!("{error:#}")));
+                    return Task::batch([
+                        Task::perform(contributors, Message::Contributors),
+                        Task::perform(off_thread(about::author_link), Message::AuthorLink),
+                    ]);
+                }
+            }
+            Message::Contributors(contributors) => self.contributors = Some(contributors),
+            Message::AuthorLink(link) => self.author_link = link,
+            Message::Open(url) => {
+                if let Err(error) = open::that_detached(&url) {
+                    self.notice = Some(Notice::plain(format!("Couldn't open {url}. {error}")));
+                }
+            }
+            Message::SetTheme(theme) => {
+                self.theme = theme;
+                self.save();
+            }
+            Message::SystemTheme(mode) => self.system = mode,
+            Message::SetFont(font) => {
+                self.fonts = Fonts::new(&font);
+                self.font = font;
+                self.font_note = None;
+                self.save();
+            }
+            Message::Families(names) => {
+                if let Some(family) = &self.font.0
+                    && !names.contains(family)
+                {
+                    self.font_note = Some(format!(
+                        "{family} isn't installed anymore, so voicenote uses {DEFAULT_FAMILY}."
+                    ));
+                    self.font = FontChoice::default();
+                    self.fonts = Fonts::new(&self.font);
+                }
+                self.families = std::iter::once(FontChoice::default())
+                    .chain(names.into_iter().map(|name| FontChoice(Some(name))))
+                    .collect();
+            }
+            Message::AddFont => return Task::perform(pick_font(), Message::FontAdded),
+            Message::FontAdded(Ok((bytes, family))) => {
+                let choice = FontChoice(Some(family));
+                if !self.families.contains(&choice) {
+                    self.families.push(choice.clone());
+                }
+                let load = font::load(bytes).discard();
+                return load.chain(Task::done(Message::SetFont(choice)));
+            }
+            Message::FontAdded(Err(error)) => self.font_note = Some(error),
             Message::Save => self.save(),
-            Message::Retry => self.engine = start_engine(self.mic_volume, self.monitor_volume),
+            Message::Retry => {
+                let (engine, mics) =
+                    start_engine(self.mic_volume, self.monitor_volume, self.mic.clone());
+                self.engine = engine;
+                return mics;
+            }
             Message::Dismiss => self.notice = None,
+            Message::Expire(expiry) => {
+                if self
+                    .notice
+                    .as_ref()
+                    .is_some_and(|notice| notice.expiry == Some(expiry))
+                {
+                    self.notice = None;
+                }
+            }
             Message::Escape => {
                 if self.menu.is_some() {
                     self.menu = None;
                 } else if self.renaming.is_some() {
                     self.renaming = None;
+                } else if self.settings {
+                    self.settings = false;
                 } else {
                     return self.update(Message::StopAll);
                 }
@@ -261,6 +414,7 @@ impl App {
                     self.playing.remove(&id);
                 }
             }
+            Message::CloseRequested(_) => return self.update(Message::Quit),
             Message::Quit => {
                 self.save();
                 return iced::exit();
@@ -269,27 +423,47 @@ impl App {
         Task::none()
     }
 
-    fn view(&self) -> Element<'_, Message> {
-        let mut layout = Column::new().push(ui::top_bar(self.mic_volume, self.monitor_volume));
+    fn view(&self, _window: window::Id) -> Element<'_, Message> {
+        let fonts = self.fonts;
+        let mut layout =
+            Column::new().push(ui::top_bar(self.mic_volume, self.monitor_volume, fonts));
         if let Err(error) = &self.engine {
             let text = format!("Can't reach PipeWire, so sounds won't play. {error}");
-            layout = layout.push(ui::banner(text, "Retry", Message::Retry));
-        }
-        if let Some(notice) = &self.notice {
             layout = layout.push(ui::banner(
-                notice.text.clone(),
-                notice.action,
-                notice.message.clone(),
+                text,
+                Some(("Retry", Message::Retry)),
+                None,
+                fonts,
             ));
         }
+        if let Some(notice) = &self.notice {
+            let undo = (notice.removed > 0).then_some(("Undo", Message::Undo(notice.removed)));
+            let close = Some(Message::Dismiss);
+            layout = layout.push(ui::banner(notice.text.clone(), undo, close, fonts));
+        }
 
-        let board = if self.board.clips.is_empty() {
-            ui::empty()
+        let content = if self.settings {
+            ui::Settings {
+                theme: &self.theme,
+                font: &self.font,
+                families: &self.families,
+                font_note: self.font_note.as_deref(),
+                contributors: self.contributors.as_ref(),
+                author_link: &self.author_link,
+                fonts,
+            }
+            .view()
+        } else if self.board.clips.is_empty() {
+            ui::empty(fonts)
         } else {
             let pads = self.board.clips.iter().map(|clip| self.pad(clip)).collect();
             ui::board(pads, self.window.width)
         };
-        let mut area = stack![mouse_area(board).on_move(Message::CursorMoved)];
+        let mut area = stack![
+            mouse_area(content)
+                .on_move(Message::CursorMoved)
+                .on_press(Message::FinishRename)
+        ];
         if let Some((id, at)) = self.menu
             && let Some(clip) = self.board.get(id)
         {
@@ -299,13 +473,24 @@ impl App {
                 .on_right_press(Message::CloseMenu);
             area = area
                 .push(opaque(backdrop))
-                .push(pin(ui::menu(clip)).position(at));
+                .push(pin(ui::menu(clip, fonts)).position(at));
         }
-        layout.push(area.height(Length::Fill)).into()
+        layout = layout.push(area.height(Length::Fill));
+        if self.engine.is_ok() {
+            layout = layout.push(ui::status_bar(&self.mics, self.mic.as_deref(), fonts));
+        }
+        layout.into()
+    }
+
+    fn theme(&self, _window: window::Id) -> Theme {
+        self.theme.theme(self.system)
     }
 
     fn subscription(&self) -> Subscription<Message> {
-        let events = event::listen_with(runtime_event);
+        let events = Subscription::batch([
+            event::listen_with(runtime_event),
+            iced::system::theme_changes().map(Message::SystemTheme),
+        ]);
         if self.playing.is_empty() {
             return events;
         }
@@ -314,10 +499,12 @@ impl App {
 
     fn pad<'a>(&'a self, clip: &'a Clip) -> Element<'a, Message> {
         let status = match self.audio.get(&clip.id) {
-            Some(Audio::Ready(_)) => None,
-            Some(Audio::Missing) => Some("File missing"),
-            Some(Audio::Broken) => Some("Can't play this file"),
-            None => Some("Loading"),
+            Some(Audio::Ready(samples)) => Status::Ready {
+                seconds: seconds(samples),
+            },
+            Some(Audio::Missing) => Status::Missing,
+            Some(Audio::Broken) => Status::Broken,
+            None => Status::Loading,
         };
         let rename = self
             .renaming
@@ -329,7 +516,9 @@ impl App {
             status,
             progress: self.progress(clip.id),
             selected: self.selected == Some(clip.id),
+            hovered: self.hovered == Some(clip.id),
             rename,
+            fonts: self.fonts,
         }
         .view()
     }
@@ -346,7 +535,8 @@ impl App {
             } => Some(match (key.as_ref(), modifiers.command()) {
                 (Key::Character("o"), true) => Message::AddSounds,
                 (Key::Character("q"), true) => Message::Quit,
-                (Key::Character("z"), true) => Message::Undo,
+                (Key::Character("z"), true) => Message::Undo(1),
+                (Key::Character(","), true) => Message::ToggleSettings,
                 (Key::Named(Named::ArrowLeft), true) => Message::Shift(selected?, -1),
                 (Key::Named(Named::ArrowRight), true) => Message::Shift(selected?, 1),
                 (Key::Named(Named::Escape), _) => Message::Escape,
@@ -375,9 +565,20 @@ impl App {
         let ids: Vec<u64> = paths.into_iter().map(|path| self.board.add(path)).collect();
         if let Some(&first) = ids.first() {
             self.selected = Some(first);
+            self.settings = false;
             self.save();
         }
         Task::batch(ids.iter().filter_map(|&id| self.board.get(id)).map(load))
+    }
+
+    fn finish_rename(&mut self) {
+        if let Some((id, name)) = self.renaming.take()
+            && let Some(clip) = self.board.get_mut(id)
+            && !name.trim().is_empty()
+        {
+            clip.name = name.trim().to_owned();
+            self.save();
+        }
     }
 
     fn play(&mut self, id: u64) {
@@ -410,16 +611,23 @@ impl App {
         }
     }
 
-    fn remove(&mut self, id: u64) {
+    fn remove(&mut self, id: u64) -> Task<Message> {
         let index = self.board.index(id);
         let Some(clip) = self.board.remove(id) else {
-            return;
+            return Task::none();
         };
-        let text = format!("Removed {}", clip.name);
+        let removed = self.notice.as_ref().map_or(0, |notice| notice.removed) + 1;
+        let text = if removed == 1 {
+            format!("Removed {}", clip.name)
+        } else {
+            format!("Removed {removed} sounds")
+        };
+        self.expiries += 1;
+        let expiry = self.expiries;
         self.notice = Some(Notice {
             text,
-            action: "Undo",
-            message: Message::Undo,
+            removed,
+            expiry: Some(expiry),
         });
         self.playing.remove(&id);
         self.send(Command::Stop(id));
@@ -429,6 +637,8 @@ impl App {
             .and_then(|index| clips.get(index).or(clips.last()))
             .map(|clip| clip.id);
         self.save();
+        let wait = off_thread(|| std::thread::sleep(UNDO_TIME));
+        Task::perform(wait, move |()| Message::Expire(expiry))
     }
 
     fn neighbour(&self, step: isize) -> Option<u64> {
@@ -444,8 +654,7 @@ impl App {
         let Some(Audio::Ready(samples)) = self.audio.get(&id) else {
             return None;
         };
-        let seconds = samples.len() as f32 / (CHANNELS as f32 * RATE as f32);
-        Some(started.elapsed().as_secs_f32() / seconds)
+        Some(started.elapsed().as_secs_f32() / seconds(samples))
     }
 
     fn send(&mut self, command: Command) {
@@ -457,30 +666,41 @@ impl App {
     fn save(&mut self) {
         let config = Config {
             mic_volume: self.mic_volume,
+            mic: self.mic.clone(),
             monitor_volume: self.monitor_volume,
             window: [self.window.width, self.window.height],
+            theme: self.theme.to_string(),
+            font: self.font.0.clone(),
             clips: self.board.clips.clone(),
         };
         if let Err(error) = config::save(&self.config_path, &config) {
-            self.notice = Some(Notice {
-                text: format!("Couldn't save the board. {error:#}"),
-                action: "Dismiss",
-                message: Message::Dismiss,
-            });
+            self.notice = Some(Notice::plain(format!("Couldn't save the board. {error:#}")));
         }
     }
 }
 
-fn start_engine(mic_volume: f32, monitor_volume: f32) -> Result<Engine, String> {
-    let (mut engine, _) = Engine::start(None).map_err(|error| format!("{error:#}"))?;
-    engine.set_volume(Output::Mic, mic_volume);
-    engine.set_volume(Output::Monitor, monitor_volume);
-    Ok(engine)
+fn seconds(samples: &[f32]) -> f32 {
+    samples.len() as f32 / (CHANNELS as f32 * RATE as f32)
+}
+
+fn start_engine(
+    mic_volume: f32,
+    monitor_volume: f32,
+    mic: Option<String>,
+) -> (Result<Engine, String>, Task<Message>) {
+    match Engine::start(mic) {
+        Ok((mut engine, mics)) => {
+            engine.set_volume(Output::Mic, mic_volume);
+            engine.set_volume(Output::Monitor, monitor_volume);
+            (Ok(engine), Task::run(mics, Message::Mics))
+        }
+        Err(error) => (Err(format!("{error:#}")), Task::none()),
+    }
 }
 
 // escape always reaches the app, even from a text field, so it can cancel a
 // rename. every other key only counts when no widget took it.
-fn runtime_event(event: Event, status: event::Status, _window: window::Id) -> Option<Message> {
+fn runtime_event(event: Event, status: event::Status, window: window::Id) -> Option<Message> {
     match event {
         Event::Keyboard(event) => {
             let escape = matches!(
@@ -494,7 +714,7 @@ fn runtime_event(event: Event, status: event::Status, _window: window::Id) -> Op
         }
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
-        Event::Window(window::Event::CloseRequested) => Some(Message::Quit),
+        Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(window)),
         _ => None,
     }
 }
@@ -528,6 +748,67 @@ async fn pick() -> Vec<PathBuf> {
         .iter()
         .map(|file| file.path().to_owned())
         .collect()
+}
+
+fn fonts_dir() -> PathBuf {
+    dirs::data_dir().unwrap_or_default().join("voicenote/fonts")
+}
+
+fn families() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    db.load_fonts_dir(fonts_dir());
+    let mut names: Vec<String> = db
+        .faces()
+        .filter_map(|face| face.families.first())
+        .map(|(name, _)| name.clone())
+        .filter(|name| name != DEFAULT_FAMILY)
+        .collect();
+    names.sort_unstable_by_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
+// fonts the user added live in the data dir, so they keep working after the
+// original file moves. they're loaded into iced on every start.
+fn custom_fonts() -> Task<Message> {
+    let read = off_thread(|| {
+        fs::read_dir(fonts_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| fs::read(entry.path()).ok())
+            .collect::<Vec<_>>()
+    });
+    Task::future(read).then(|files| Task::batch(files.into_iter().map(font::load)).discard())
+}
+
+async fn pick_font() -> Result<(Vec<u8>, String), String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title("Add font file")
+        .add_filter("Font", &["ttf", "otf"])
+        .pick_file()
+        .await
+        .ok_or_else(|| "No font file picked.".to_owned())?;
+    let path = file.path().to_owned();
+    off_thread(move || install_font(&path))
+        .await
+        .map_err(|error| format!("Couldn't add that font. {error:#}"))
+}
+
+fn install_font(path: &Path) -> Result<(Vec<u8>, String)> {
+    let bytes = fs::read(path)?;
+    let mut db = fontdb::Database::new();
+    db.load_font_data(bytes.clone());
+    let family = db
+        .faces()
+        .find_map(|face| face.families.first())
+        .map(|(name, _)| name.clone())
+        .context("it isn't a font file")?;
+    let dir = fonts_dir();
+    fs::create_dir_all(&dir)?;
+    fs::copy(path, dir.join(path.file_name().context("no file name")?))?;
+    Ok((bytes, family))
 }
 
 // decoding is slow enough to stall the window, so it runs on its own thread.

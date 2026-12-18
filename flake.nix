@@ -8,7 +8,7 @@
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
       nativeBuildInputs = [ pkgs.pkg-config pkgs.rustPlatform.bindgenHook ];
-      buildInputs = [ pkgs.pipewire ];
+      buildInputs = [ pkgs.pipewire pkgs.aws-lc ];
       # winit and wgpu dlopen these at runtime instead of linking them
       runtimeLibs = with pkgs; [
         wayland
