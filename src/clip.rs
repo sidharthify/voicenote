@@ -5,6 +5,7 @@ use std::path::Path;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use ebur128::{EbuR128, Mode};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
 use symphonia::core::errors::Error;
@@ -15,6 +16,8 @@ use symphonia::core::io::MediaSourceStream;
 pub const RATE: u32 = 48_000;
 pub const CHANNELS: usize = 2;
 
+const TARGET_LUFS: f64 = -16.0;
+
 // clips are kept as interleaved stereo at the graph rate, so a mixer only
 // ever copies samples and never converts anything in the audio callback.
 pub fn decode(path: &Path) -> Result<Arc<[f32]>> {
@@ -22,6 +25,20 @@ pub fn decode(path: &Path) -> Result<Arc<[f32]>> {
         read(path).with_context(|| format!("can't decode {}", path.display()))?;
     let stereo = to_stereo(&samples, channels);
     Ok(resample(stereo, rate)?.into())
+}
+
+// the gain that brings a clip to the target loudness, measured once on
+// import. boosting a quiet clip stops short of clipping its loudest sample.
+pub fn gain(samples: &[f32]) -> Result<f32> {
+    let mut meter = EbuR128::new(CHANNELS as u32, RATE, Mode::I | Mode::SAMPLE_PEAK)?;
+    meter.add_frames_f32(samples)?;
+    let loudness = meter.loudness_global()?;
+    let peak = meter.sample_peak(0)?.max(meter.sample_peak(1)?);
+    if !loudness.is_finite() || peak == 0.0 {
+        return Ok(1.0);
+    }
+    let gain = 10f64.powf((TARGET_LUFS - loudness) / 20.0).min(1.0 / peak);
+    Ok(gain as f32)
 }
 
 fn read(path: &Path) -> Result<(Vec<f32>, usize, u32)> {
@@ -116,6 +133,12 @@ mod tests {
         path
     }
 
+    fn loudness(samples: &[f32]) -> f64 {
+        let mut meter = EbuR128::new(2, RATE, Mode::I).unwrap();
+        meter.add_frames_f32(samples).unwrap();
+        meter.loudness_global().unwrap()
+    }
+
     #[test]
     fn mono_44k_becomes_stereo_48k() {
         let samples = decode(&sine_wav("mono", 1, 44_100, 0.5)).unwrap();
@@ -134,6 +157,36 @@ mod tests {
     fn stereo_48k_is_untouched() {
         let samples = decode(&sine_wav("stereo", 2, RATE, 0.5)).unwrap();
         assert_eq!(samples.len(), RATE as usize * CHANNELS);
+    }
+
+    #[test]
+    fn quiet_and_loud_clips_end_up_equally_loud() {
+        let levels: Vec<f64> = [0.05, 0.5]
+            .iter()
+            .map(|&amplitude| {
+                let samples = decode(&sine_wav(&format!("level-{amplitude}"), 2, RATE, amplitude));
+                let samples = samples.unwrap();
+                let gain = gain(&samples).unwrap();
+                let scaled: Vec<f32> = samples.iter().map(|sample| sample * gain).collect();
+                loudness(&scaled)
+            })
+            .collect();
+        assert!((levels[0] - TARGET_LUFS).abs() < 0.5, "{levels:?}");
+        assert!((levels[1] - TARGET_LUFS).abs() < 0.5, "{levels:?}");
+    }
+
+    #[test]
+    fn gain_never_clips() {
+        let mut samples = decode(&sine_wav("spike", 2, RATE, 0.01)).unwrap().to_vec();
+        samples[1000] = 0.9;
+        let gain = gain(&samples).unwrap();
+        assert!(gain < 0.9 / 0.01);
+        assert!(samples.iter().all(|sample| (sample * gain).abs() <= 1.0));
+    }
+
+    #[test]
+    fn silence_keeps_unity_gain() {
+        assert_eq!(gain(&vec![0.0; RATE as usize * CHANNELS]).unwrap(), 1.0);
     }
 
     #[test]
