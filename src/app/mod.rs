@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use iced::keyboard;
 use iced::theme::Mode as SystemMode;
-use iced::widget::{Column, mouse_area, opaque, pin, space, stack};
-use iced::{Element, Length, Point, Size, Subscription, Task, Theme, event, window};
+use iced::widget::{Column, row};
+use iced::{Element, Length, Size, Subscription, Task, Theme, event, window};
 
 use crate::board::config::{self, Config};
 use crate::board::{Board, Clip};
@@ -29,7 +29,6 @@ use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
 const AUDIO: &[&str] = &[
     "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "caf", "mka", "webm",
 ];
-const BAR_HEIGHT: f32 = 80.0;
 const UNDO_TIME: Duration = Duration::from_secs(4);
 
 pub fn run() -> iced::Result {
@@ -83,14 +82,10 @@ pub enum Message {
     Release(u64),
     Hover(Option<u64>),
     Step(isize),
-    OpenMenu(u64),
-    MenuFromKeyboard,
-    CloseMenu,
-    CursorMoved(Point),
-    Scrolled(f32),
+    OpenPanel(u64),
+    ClosePanel,
     StartRename(u64),
-    RenameInput(String),
-    FinishRename,
+    Rename(u64, String),
     SetMode(u64, Mode),
     SetClipVolume(u64, f32),
     Shift(u64, isize),
@@ -169,10 +164,7 @@ pub struct App {
     keep_in_tray: bool,
     selected: Option<u64>,
     hovered: Option<u64>,
-    menu: Option<(u64, Point)>,
-    renaming: Option<(u64, String)>,
-    cursor: Point,
-    scroll: f32,
+    panel: bool,
     notice: Option<Notice>,
     expiries: u64,
 }
@@ -224,10 +216,7 @@ impl App {
             keep_in_tray: config.tray,
             selected: None,
             hovered: None,
-            menu: None,
-            renaming: None,
-            cursor: Point::ORIGIN,
-            scroll: 0.0,
+            panel: false,
             notice: notice.map(Notice::plain),
             expiries: 0,
         };
@@ -272,23 +261,12 @@ impl App {
             let pads = self.board.clips.iter().map(|clip| self.pad(clip)).collect();
             ui::board(pads, self.window.width)
         };
-        let mut area = stack![
-            mouse_area(content)
-                .on_move(Message::CursorMoved)
-                .on_press(Message::FinishRename)
-        ];
-        if let Some((id, at)) = self.menu
-            && let Some(clip) = self.board.get(id)
-        {
-            let at = ui::menu_position(at, self.window.width, self.window.height - BAR_HEIGHT);
-            let backdrop = mouse_area(space().width(Length::Fill).height(Length::Fill))
-                .on_press(Message::CloseMenu)
-                .on_right_press(Message::CloseMenu);
-            area = area
-                .push(opaque(backdrop))
-                .push(pin(ui::menu(clip, fonts)).position(at));
-        }
-        layout = layout.push(area.height(Length::Fill));
+        let panel = self
+            .selected
+            .filter(|_| self.panel && !self.settings)
+            .and_then(|id| self.board.get(id))
+            .map(|clip| ui::panel(clip, fonts));
+        layout = layout.push(row![content].extend(panel).height(Length::Fill));
         if self.engine.is_ok() {
             layout = layout.push(ui::status_bar(&self.mics, self.mic.as_deref(), fonts));
         }
@@ -319,18 +297,12 @@ impl App {
             Some(Audio::Broken) => Status::Broken,
             None => Status::Loading,
         };
-        let rename = self
-            .renaming
-            .as_ref()
-            .filter(|(id, _)| *id == clip.id)
-            .map(|(_, name)| name.as_str());
         ui::Pad {
             clip,
             status,
             progress: self.progress(clip.id),
             selected: self.selected == Some(clip.id),
             hovered: self.hovered == Some(clip.id),
-            rename,
             fonts: self.fonts,
         }
         .view()

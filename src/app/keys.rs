@@ -33,8 +33,10 @@ impl super::App {
                 }
                 (Key::Named(Named::F2), false) => Message::StartRename(selected?),
                 (Key::Named(Named::Delete), false) => Message::Remove(selected?),
-                (Key::Named(Named::ContextMenu), false) => Message::MenuFromKeyboard,
-                (Key::Named(Named::F10), false) if modifiers.shift() => Message::MenuFromKeyboard,
+                (Key::Named(Named::ContextMenu), false) => Message::OpenPanel(selected?),
+                (Key::Named(Named::F10), false) if modifiers.shift() => {
+                    Message::OpenPanel(selected?)
+                }
                 _ => return None,
             }),
             keyboard::Event::KeyReleased {

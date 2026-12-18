@@ -31,46 +31,31 @@ impl super::App {
                 self.audio.insert(id, audio);
             }
             Message::Press(id) => {
-                self.finish_rename();
-                self.selected = Some(id);
-                self.menu = None;
+                self.select(id);
                 self.play(id);
             }
             Message::Release(id) => self.release(id),
             Message::Hover(id) => self.hovered = id,
             Message::Step(step) => self.selected = self.neighbour(step).or(self.selected),
-            Message::OpenMenu(id) => {
-                self.finish_rename();
-                self.selected = Some(id);
-                self.menu = Some((id, self.cursor));
+            Message::OpenPanel(id) => {
+                self.select(id);
+                self.panel = true;
             }
-            Message::MenuFromKeyboard => {
-                if let Some(id) = self.selected
-                    && let Some(index) = self.board.index(id)
-                {
-                    let at = ui::pad_center(index, self.window.width, self.scroll);
-                    self.menu = Some((id, at));
-                }
+            Message::ClosePanel => {
+                self.settle_name();
+                self.panel = false;
             }
-            Message::CloseMenu => self.menu = None,
-            Message::CursorMoved(point) => self.cursor = point,
-            Message::Scrolled(offset) => self.scroll = offset,
             Message::StartRename(id) => {
-                self.finish_rename();
-                let Some(clip) = self.board.get(id) else {
-                    return Task::none();
-                };
-                self.menu = None;
-                self.selected = Some(id);
-                self.renaming = Some((id, clip.name.clone()));
-                return operation::focus(ui::RENAME).chain(operation::select_all(ui::RENAME));
+                self.select(id);
+                self.panel = true;
+                return operation::focus(ui::NAME_FIELD)
+                    .chain(operation::select_all(ui::NAME_FIELD));
             }
-            Message::RenameInput(value) => {
-                if let Some((_, name)) = &mut self.renaming {
-                    *name = value;
+            Message::Rename(id, name) => {
+                if let Some(clip) = self.board.get_mut(id) {
+                    clip.name = name;
                 }
             }
-            Message::FinishRename => self.finish_rename(),
             Message::SetMode(id, mode) => {
                 if let Some(clip) = self.board.get_mut(id) {
                     clip.mode = mode;
@@ -118,7 +103,6 @@ impl super::App {
             }
             Message::ToggleSettings => {
                 self.settings = !self.settings;
-                self.menu = None;
                 if self.settings && !self.about_requested {
                     self.about_requested = true;
                     let contributors =
@@ -189,12 +173,10 @@ impl super::App {
                 }
             }
             Message::Escape => {
-                if self.menu.is_some() {
-                    self.menu = None;
-                } else if self.renaming.is_some() {
-                    self.renaming = None;
-                } else if self.settings {
+                if self.settings {
                     self.settings = false;
+                } else if self.panel {
+                    return self.update(Message::ClosePanel);
                 } else {
                     return self.update(Message::StopAll);
                 }
@@ -243,7 +225,6 @@ impl super::App {
                 }
                 self.save();
                 self.window_id = None;
-                self.menu = None;
                 return window::close(id);
             }
             Message::Quit => {
@@ -264,13 +245,28 @@ impl super::App {
         Task::batch(ids.iter().filter_map(|&id| self.board.get(id)).map(load))
     }
 
-    pub(super) fn finish_rename(&mut self) {
-        if let Some((id, name)) = self.renaming.take()
-            && let Some(clip) = self.board.get_mut(id)
-            && !name.trim().is_empty()
-        {
-            clip.name = name.trim().to_owned();
-            self.save();
+    // the name field edits the pad as you type, so its name is tidied once the
+    // pad stops being the one in the panel. an empty name goes back to the file's.
+    pub(super) fn settle_name(&mut self) {
+        let Some(clip) = self.selected.and_then(|id| self.board.get_mut(id)) else {
+            return;
+        };
+        let name = clip.name.trim();
+        clip.name = if name.is_empty() {
+            clip.path
+                .file_stem()
+                .map(|stem| stem.to_string_lossy().into_owned())
+                .unwrap_or_default()
+        } else {
+            name.to_owned()
+        };
+        self.save();
+    }
+
+    pub(super) fn select(&mut self, id: u64) {
+        if self.selected != Some(id) {
+            self.settle_name();
+            self.selected = Some(id);
         }
     }
 
@@ -324,7 +320,6 @@ impl super::App {
         });
         self.playing.remove(&id);
         self.send(Command::Stop(id));
-        self.menu = None;
         let clips = &self.board.clips;
         self.selected = index
             .and_then(|index| clips.get(index).or(clips.last()))

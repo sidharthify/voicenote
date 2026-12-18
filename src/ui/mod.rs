@@ -9,27 +9,25 @@ use theme::{Fonts, Tone};
 
 mod bar;
 mod board;
-mod menu;
+mod panel;
 mod settings;
 pub mod theme;
 
 pub use bar::{banner, status_bar, top_bar};
-pub use board::{Pad, Status, board, columns, empty, menu_position, pad_center};
-pub use menu::menu;
+pub use board::{Pad, Status, board, columns, empty};
+pub use panel::{NAME_FIELD, panel};
 pub use settings::Settings;
 
 pub const PAD_WIDTH: f32 = 176.0;
 pub const PAD_HEIGHT: f32 = 92.0;
 pub const GAP: f32 = 10.0;
 pub const PADDING: f32 = 16.0;
-pub const RENAME: &str = "rename";
 
 const SMALL: u32 = 12;
 const BODY: u32 = 14;
 const NAME: u32 = 15;
 const TITLE: u32 = 18;
-const MENU_WIDTH: f32 = 240.0;
-const MENU_HEIGHT: f32 = 340.0;
+const PANEL_WIDTH: f32 = 300.0;
 
 const MODES: [(Mode, &str, &str); 4] = [
     (Mode::Restart, "Press again restarts", ""),
