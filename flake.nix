@@ -28,6 +28,10 @@
         src = ./.;
         cargoLock.lockFile = ./Cargo.lock;
         inherit nativeBuildInputs buildInputs;
+        postInstall = ''
+          install -Dm644 assets/voicenote.desktop -t $out/share/applications
+          install -Dm644 assets/voicenote.svg -t $out/share/icons/hicolor/scalable/apps
+        '';
         postFixup = ''
           patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibs} $out/bin/voicenote
         '';
