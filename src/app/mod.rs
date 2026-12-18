@@ -287,7 +287,7 @@ pub struct App {
     talking: bool,
     releasing: bool,
     names: Names,
-    _control: Option<zbus::blocking::Connection>,
+    _control: Option<control::Server>,
 }
 
 impl App {
@@ -296,7 +296,7 @@ impl App {
         config: Config,
         notice: Option<String>,
         names: Names,
-        control: Option<(zbus::blocking::Connection, UnboundedReceiver<Request>)>,
+        control: Option<(control::Server, UnboundedReceiver<Request>)>,
     ) -> (Self, Task<Message>) {
         let (control, requests) = match control {
             Some((connection, requests)) => {

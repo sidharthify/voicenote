@@ -7,20 +7,8 @@ use ksni::blocking::{Handle, TrayMethods};
 use ksni::menu::StandardItem;
 use ksni::{Category, MenuItem};
 
+use super::{Action, ITEMS};
 use crate::APP_ID;
-
-#[derive(Clone, Copy, Debug)]
-pub enum Action {
-    Show,
-    StopAll,
-    Quit,
-}
-
-const ITEMS: [(&str, Action); 3] = [
-    ("Show voicenote", Action::Show),
-    ("Stop all", Action::StopAll),
-    ("Quit", Action::Quit),
-];
 
 struct Tray {
     actions: UnboundedSender<Action>,
@@ -90,7 +78,7 @@ impl Drop for Running {
 
 // fails when the desktop has no tray host, so the caller can fall back to
 // quitting on close instead of leaving an invisible app running.
-pub fn start() -> Result<(Running, UnboundedReceiver<Action>), ksni::Error> {
+pub fn start() -> anyhow::Result<(Running, UnboundedReceiver<Action>)> {
     let (actions, receiver) = unbounded();
     let handle = Tray {
         actions,
