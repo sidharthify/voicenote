@@ -187,6 +187,13 @@ impl super::App {
                 self.mic = Some(name);
                 self.save();
             }
+            Message::SetEffect(effect) => {
+                if let Ok(engine) = &mut self.engine {
+                    engine.set_effect(effect);
+                }
+                self.effect = effect;
+                self.save();
+            }
             Message::ToggleSettings => {
                 self.settings = !self.settings;
                 if self.settings && !self.about_requested {
@@ -243,8 +250,12 @@ impl super::App {
             Message::FontAdded(Err(error)) => self.font_note = Some(error),
             Message::Save => self.save(),
             Message::Retry => {
-                let (engine, mics) =
-                    start_engine(self.mic_volume, self.monitor_volume, self.mic.clone());
+                let (engine, mics) = start_engine(
+                    self.mic_volume,
+                    self.monitor_volume,
+                    self.mic.clone(),
+                    self.effect,
+                );
                 self.engine = engine;
                 return mics;
             }
@@ -493,6 +504,7 @@ impl super::App {
         let config = Config {
             mic_volume: self.mic_volume,
             mic: self.mic.clone(),
+            effect: self.effect,
             monitor_volume: self.monitor_volume,
             window: [self.window.width, self.window.height],
             theme: self.theme.to_string(),

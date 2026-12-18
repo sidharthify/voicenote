@@ -11,6 +11,7 @@ use super::{AUDIO, Audio, Message};
 use crate::board::Clip;
 use crate::desktop::tray;
 use crate::engine::clip::{self, CHANNELS, RATE};
+use crate::engine::effects::Effect;
 use crate::engine::{Engine, Output};
 use crate::ui::theme::DEFAULT_FAMILY;
 
@@ -25,11 +26,13 @@ pub(super) fn start_engine(
     mic_volume: f32,
     monitor_volume: f32,
     mic: Option<String>,
+    effect: Effect,
 ) -> (Result<Engine, String>, Task<Message>) {
     match Engine::start(mic) {
         Ok((mut engine, mics)) => {
             engine.set_volume(Output::Mic, mic_volume);
             engine.set_volume(Output::Monitor, monitor_volume);
+            engine.set_effect(effect);
             (Ok(engine), Task::run(mics, Message::Mics))
         }
         Err(error) => (Err(format!("{error:#}")), Task::none()),

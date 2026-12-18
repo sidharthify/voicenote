@@ -21,15 +21,18 @@ use pw::spa;
 use pw::spa::utils::dict::DictRef;
 use pw::stream::{StreamBox, StreamFlags, StreamListener};
 use pw::types::ObjectType;
-use rtrb::Consumer;
+use rtrb::{Consumer, RingBuffer};
 
 use super::clip::{CHANNELS, RATE};
+use super::effects::{Effect, Processor};
 use super::mixer::Mixer;
 use super::replay::Replay;
 use super::{Command, Mics, Source};
 
 const NAME: &str = "voicenote";
 const TO_MIC: &str = "voicenote-to-mic";
+const MIC_IN: &str = "voicenote-mic-in";
+const MIC_QUEUE: usize = MAX_FRAMES * CHANNELS * 4;
 const STRIDE: usize = CHANNELS * size_of::<f32>();
 const MAX_FRAMES: usize = 8192;
 
@@ -37,6 +40,7 @@ const MAX_FRAMES: usize = 8192;
 // thread and the rest of the app only ever talks to it through queues.
 enum Control {
     UseMic(Option<String>),
+    UseEffects(bool),
     Quit,
 }
 
@@ -52,6 +56,7 @@ impl Backend {
         mic: Option<String>,
         mics: UnboundedSender<Mics>,
         replay: Arc<Replay>,
+        effects: Consumer<Effect>,
     ) -> Result<Self> {
         let (ready, ready_rx) = mpsc::channel();
         let (control, control_rx) = pw::channel::channel();
@@ -61,6 +66,7 @@ impl Backend {
                 if let Err(error) = run(
                     to_mic,
                     monitor,
+                    effects,
                     replay,
                     Graph::new(mic, mics),
                     control_rx,
@@ -81,6 +87,10 @@ impl Backend {
     pub fn use_mic(&self, name: Option<String>) {
         let _ = self.control.send(Control::UseMic(name));
     }
+
+    pub fn use_effects(&self, on: bool) {
+        let _ = self.control.send(Control::UseEffects(on));
+    }
 }
 
 impl Drop for Backend {
@@ -95,6 +105,7 @@ impl Drop for Backend {
 fn run(
     to_mic: Consumer<Command>,
     monitor: Consumer<Command>,
+    effects: Consumer<Effect>,
     replay: Arc<Replay>,
     graph: Graph,
     control: pw::channel::Receiver<Control>,
@@ -142,10 +153,22 @@ fn run(
         })
         .register();
 
-    let _to_mic = stream(&core, TO_MIC, false, to_mic)?;
-    let _monitor = stream(&core, "voicenote-monitor", true, monitor)?;
-    let _replay = capture(&core, "voicenote-replay", move |samples| {
+    let (mut mic_in, mic_out) = RingBuffer::new(MIC_QUEUE);
+    let voice = MicIn {
+        input: mic_out,
+        effects,
+        processor: Processor::new(),
+        scratch: vec![0.0; MAX_FRAMES * CHANNELS],
+    };
+    let _to_mic = stream(&core, TO_MIC, false, to_mic, Some(voice))?;
+    let _monitor = stream(&core, "voicenote-monitor", true, monitor, None)?;
+    let _replay = capture(&core, "voicenote-replay", true, move |samples| {
         replay.write(samples)
+    })?;
+    let _mic_in = capture(&core, MIC_IN, false, move |samples| {
+        for &sample in samples {
+            let _ = mic_in.push(sample);
+        }
     })?;
 
     let _control = control.attach(main_loop.loop_(), {
@@ -155,6 +178,11 @@ fn run(
             Control::UseMic(name) => {
                 let mut graph = graph.borrow_mut();
                 graph.chosen_mic = name;
+                graph.relink(&core);
+            }
+            Control::UseEffects(on) => {
+                let mut graph = graph.borrow_mut();
+                graph.effects = on;
                 graph.relink(&core);
             }
             Control::Quit => main_loop.quit(),
@@ -184,6 +212,7 @@ struct Graph {
     ports: Vec<Port>,
     default_source: Option<String>,
     chosen_mic: Option<String>,
+    effects: bool,
     links: Vec<((Port, Port), Link)>,
     metadata: Option<(Metadata, MetadataListener)>,
     mics: UnboundedSender<Mics>,
@@ -197,6 +226,7 @@ impl Graph {
             ports: Vec::new(),
             default_source: None,
             chosen_mic,
+            effects: false,
             links: Vec::new(),
             metadata: None,
             mics,
@@ -224,14 +254,23 @@ impl Graph {
 
     // the session manager won't route a playback stream into a source, so the
     // to mic stream is linked here the same way as the real mic.
+    // with an effect on, the real mic goes to voicenote's own capture stream
+    // instead, and comes back processed through the to mic stream.
     fn wanted_links(&self) -> Vec<(Port, Port)> {
         let Some(virtual_mic) = self.node(NAME) else {
             return Vec::new();
         };
-        [self.mic(), self.node(TO_MIC)]
+        let mic_target = if self.effects {
+            self.node(MIC_IN)
+        } else {
+            Some(virtual_mic)
+        };
+        let mic = self.mic().zip(mic_target);
+        let to_mic = self.node(TO_MIC).map(|node| (node, virtual_mic));
+        [mic, to_mic]
             .into_iter()
             .flatten()
-            .flat_map(|from| links(&self.ports, from, virtual_mic))
+            .flat_map(|(from, to)| links(&self.ports, from, to))
             .collect()
     }
 
@@ -392,6 +431,41 @@ struct StreamState {
     mixer: Mixer,
     commands: Consumer<Command>,
     scratch: Vec<f32>,
+    voice: Option<MicIn>,
+}
+
+// the mic's samples while an effect is on, and the effect to put on them.
+struct MicIn {
+    input: Consumer<f32>,
+    effects: Consumer<Effect>,
+    processor: Processor,
+    scratch: Vec<f32>,
+}
+
+impl MicIn {
+    // runs on the realtime thread like the mixer. when capture runs ahead of
+    // playback the oldest samples are dropped, so the delay stays at about
+    // one block.
+    fn mix_into(&mut self, out: &mut [f32]) {
+        while let Ok(effect) = self.effects.pop() {
+            self.processor.set(effect);
+        }
+        let extra = self.input.slots().saturating_sub(out.len() * 2);
+        if let Ok(chunk) = self.input.read_chunk(extra) {
+            chunk.commit_all();
+        }
+        if !self.processor.is_on() {
+            return;
+        }
+        let voice = &mut self.scratch[..out.len()];
+        for sample in voice.iter_mut() {
+            *sample = self.input.pop().unwrap_or(0.0);
+        }
+        self.processor.process(voice);
+        for (out, sample) in out.iter_mut().zip(voice.iter()) {
+            *out = (*out + sample).clamp(-1.0, 1.0);
+        }
+    }
 }
 
 fn stream<'c>(
@@ -399,6 +473,7 @@ fn stream<'c>(
     name: &str,
     autoconnect: bool,
     commands: Consumer<Command>,
+    voice: Option<MicIn>,
 ) -> Result<(StreamBox<'c>, StreamListener<StreamState>)> {
     let props = properties! {
         *pw::keys::MEDIA_TYPE => "Audio",
@@ -411,6 +486,7 @@ fn stream<'c>(
         mixer: Mixer::new(),
         commands,
         scratch: vec![0.0; MAX_FRAMES * CHANNELS],
+        voice,
     };
     let listener = stream
         .add_local_listener_with_user_data(state)
@@ -460,15 +536,18 @@ struct CaptureState<F> {
 fn capture<'c, F: FnMut(&[f32]) + 'static>(
     core: &'c CoreRc,
     name: &str,
+    output_monitor: bool,
     sink: F,
 ) -> Result<(StreamBox<'c>, StreamListener<CaptureState<F>>)> {
-    let props = properties! {
+    let mut props = properties! {
         *pw::keys::MEDIA_TYPE => "Audio",
         *pw::keys::MEDIA_CATEGORY => "Capture",
         *pw::keys::NODE_NAME => name,
         *pw::keys::APP_NAME => NAME,
-        "stream.capture.sink" => "true",
     };
+    if output_monitor {
+        props.insert("stream.capture.sink", "true");
+    }
     let stream = StreamBox::new(core, name, props)?;
     let state = CaptureState {
         sink,
@@ -480,7 +559,10 @@ fn capture<'c, F: FnMut(&[f32]) + 'static>(
         .register()?;
     let format = format()?;
     let mut params = [spa::pod::Pod::from_bytes(&format).context("bad format pod")?];
-    let flags = StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+    let mut flags = StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+    if output_monitor {
+        flags |= StreamFlags::AUTOCONNECT;
+    }
     stream.connect(spa::utils::Direction::Input, None, flags, &mut params)?;
     Ok((stream, listener))
 }
@@ -522,6 +604,9 @@ fn process(stream: &pw::stream::Stream, state: &mut StreamState) {
     }
     let out = &mut state.scratch[..frames * CHANNELS];
     state.mixer.mix(out);
+    if let Some(voice) = &mut state.voice {
+        voice.mix_into(out);
+    }
     for (bytes, sample) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(out.iter()) {
         *bytes = sample.to_le_bytes();
     }
@@ -614,6 +699,26 @@ mod tests {
         assert_eq!(
             pairs(graph.wanted_links()),
             [(1, 3), (1, 4), (5, 3), (6, 4)]
+        );
+    }
+
+    #[test]
+    fn effects_route_mic_through_voicenote() {
+        let mut graph = graph(&[(10, "mic"), (20, NAME), (30, TO_MIC), (40, MIC_IN)]);
+        graph.ports = vec![
+            port(1, 10, true, "MONO"),
+            port(3, 20, false, "FL"),
+            port(4, 20, false, "FR"),
+            port(5, 30, true, "FL"),
+            port(6, 30, true, "FR"),
+            port(7, 40, false, "FL"),
+            port(8, 40, false, "FR"),
+        ];
+        graph.default_source = Some("mic".to_owned());
+        graph.effects = true;
+        assert_eq!(
+            pairs(graph.wanted_links()),
+            [(1, 7), (1, 8), (5, 3), (6, 4)]
         );
     }
 

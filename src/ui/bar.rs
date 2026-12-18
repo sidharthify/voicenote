@@ -6,6 +6,7 @@ use iced::{Alignment, Element, Length};
 
 use super::{BODY, Icon, PADDING, SMALL, icon, labeled};
 use crate::app::Message;
+use crate::engine::effects::Effect;
 use crate::engine::{Mics, Output};
 use crate::ui::theme::{self, Fonts, Tone};
 
@@ -170,6 +171,7 @@ pub fn banner<'a>(
 pub fn status_bar<'a>(
     mics: &'a Mics,
     chosen: Option<&'a str>,
+    effect: Effect,
     fonts: Fonts,
 ) -> Element<'a, Message> {
     let mic: Element<'a, Message> = if mics.sources.is_empty() {
@@ -198,11 +200,20 @@ pub fn status_bar<'a>(
         row![
             icon(Icon::Mic, 14.0, Tone::Muted),
             mic,
-            space().width(Length::Fill),
-            text("Set default input as voicenote")
-                .size(SMALL)
+            pick_list(Effect::ALL, Some(effect), Message::SetEffect)
                 .font(fonts.regular)
-                .style(theme::text(Tone::Muted)),
+                .text_size(SMALL)
+                .padding([3, 8])
+                .style(theme::pick),
+            space().width(Length::Fill),
+            text(if effect == Effect::None {
+                "Set default input as voicenote"
+            } else {
+                "With an effect on, your mic runs through voicenote, about 20 ms later"
+            })
+            .size(SMALL)
+            .font(fonts.regular)
+            .style(theme::text(Tone::Muted)),
         ]
         .spacing(8)
         .padding([8.0, PADDING])

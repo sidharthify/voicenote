@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod clip;
+pub mod effects;
 pub mod mixer;
 #[cfg(target_os = "linux")]
 mod pipewire;
@@ -103,6 +104,7 @@ pub struct Engine {
     held: Vec<Arc<[f32]>>,
     backend: pipewire::Backend,
     replay: Arc<replay::Replay>,
+    effects: Producer<effects::Effect>,
 }
 
 impl Engine {
@@ -113,11 +115,15 @@ impl Engine {
         let (monitor, monitor_rx) = RingBuffer::new(QUEUE);
         let (mics, mics_rx) = unbounded();
         let replay = Arc::new(replay::Replay::new());
+        let (effects, effects_rx) = RingBuffer::new(8);
+        let backend =
+            pipewire::Backend::start(to_mic_rx, monitor_rx, mic, mics, replay.clone(), effects_rx)?;
         let engine = Self {
             queues: [to_mic, monitor],
             held: Vec::new(),
-            backend: pipewire::Backend::start(to_mic_rx, monitor_rx, mic, mics, replay.clone())?,
+            backend,
             replay,
+            effects,
         };
         Ok((engine, mics_rx))
     }
@@ -139,6 +145,13 @@ impl Engine {
     // the last 40 seconds of desktop audio as interleaved stereo.
     pub fn replay(&self) -> Vec<f32> {
         self.replay.snapshot()
+    }
+
+    // an effect means the mic has to pass through voicenote, so the graph is
+    // relinked whenever it turns on or off.
+    pub fn set_effect(&mut self, effect: effects::Effect) {
+        let _ = self.effects.push(effect);
+        self.backend.use_effects(effect != effects::Effect::None);
     }
 
     pub fn use_mic(&self, name: Option<String>) {

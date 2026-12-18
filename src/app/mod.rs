@@ -21,6 +21,7 @@ use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
+use crate::engine::effects::Effect;
 use crate::engine::{Engine, Mics, Mode, Output};
 use crate::tools::{self, download};
 use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
@@ -146,6 +147,7 @@ pub enum Message {
     SetVolume(Output, f32),
     Mics(Mics),
     SetMic(String),
+    SetEffect(Effect),
     ToggleSettings,
     Contributors(Result<Vec<String>, String>),
     AuthorLink(String),
@@ -232,6 +234,7 @@ pub struct App {
     engine: Result<Engine, String>,
     mic: Option<String>,
     mics: Mics,
+    effect: Effect,
     mic_volume: f32,
     monitor_volume: f32,
     theme: Choice,
@@ -297,8 +300,12 @@ impl App {
             (None, Task::none())
         };
         let (hotkeys, hotkey_events) = global::start();
-        let (engine, mics) =
-            start_engine(config.mic_volume, config.monitor_volume, config.mic.clone());
+        let (engine, mics) = start_engine(
+            config.mic_volume,
+            config.monitor_volume,
+            config.mic.clone(),
+            config.effect,
+        );
         let tasks = Task::batch(board.clips.iter().map(load).chain([
             open.discard(),
             requests,
@@ -317,6 +324,7 @@ impl App {
             engine,
             mic: config.mic,
             mics: Mics::default(),
+            effect: config.effect,
             mic_volume: config.mic_volume,
             monitor_volume: config.monitor_volume,
             theme: Choice::from_name(&config.theme),
@@ -453,7 +461,12 @@ impl App {
             });
         layout = layout.push(row![content].extend(panel).height(Length::Fill));
         if self.engine.is_ok() {
-            layout = layout.push(ui::status_bar(&self.mics, self.mic.as_deref(), fonts));
+            layout = layout.push(ui::status_bar(
+                &self.mics,
+                self.mic.as_deref(),
+                self.effect,
+                fonts,
+            ));
         }
         if !self.add_menu {
             return layout.into();

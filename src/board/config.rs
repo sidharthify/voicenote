@@ -7,6 +7,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use crate::board::{Clip, TalkKey, Trigger};
+use crate::engine::effects::Effect;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -17,6 +18,7 @@ pub struct Config {
     pub theme: String,
     pub font: Option<String>,
     pub mic: Option<String>,
+    pub effect: Effect,
     pub tray: bool,
     pub stop_hotkey: Option<Trigger>,
     pub replay_hotkey: Option<Trigger>,
@@ -35,6 +37,7 @@ impl Default for Config {
             theme: "Follow system".to_owned(),
             font: None,
             mic: None,
+            effect: Effect::None,
             tray: true,
             stop_hotkey: None,
             replay_hotkey: None,
