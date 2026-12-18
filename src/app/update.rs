@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::path::PathBuf;
-use std::time::Instant;
 
 use iced::widget::operation;
 use iced::{Task, font, window};
 
 use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
-use super::{Audio, Capture, Message, Notice, UNDO_TIME, played, window_settings};
+use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, played, window_settings};
 use crate::board::config::{self, Config};
 use crate::desktop::control::Request;
 use crate::desktop::{about, tray};
@@ -73,6 +72,19 @@ impl super::App {
                 }
             }
             Message::CloseLink => self.link = None,
+            Message::OpenSpeech => return self.open_speech(),
+            Message::SpeechInput(text) => {
+                if let Some(state) = &mut self.speech {
+                    state.text = text;
+                    state.error = None;
+                }
+            }
+            Message::DownloadVoice => return self.download_voice(),
+            Message::Voice(event) => self.voice_event(event),
+            Message::Speak => return self.speak(false),
+            Message::SaveSpeech => return self.speak(true),
+            Message::Spoken(spoken) => return self.spoken(spoken),
+            Message::CloseSpeech => self.speech = None,
             Message::Picked(paths) => return self.add(paths),
             Message::Dropped(path) => return self.add(vec![path]),
             Message::Loaded(id, audio, gain) => {
@@ -251,6 +263,8 @@ impl super::App {
                     self.add_menu = false;
                 } else if self.link.is_some() {
                     self.link = None;
+                } else if self.speech.is_some() {
+                    self.speech = None;
                 } else if self.settings {
                     self.settings = false;
                 } else if self.panel {
@@ -378,10 +392,11 @@ impl super::App {
             mode: clip.mode,
             span: clip.span(samples.len() / 2),
         };
+        let seconds = played(clip, samples);
         if clip.mode == Mode::Toggle && self.playing.contains_key(&id) {
             self.playing.remove(&id);
         } else {
-            self.playing.insert(id, Instant::now());
+            self.playing.insert(id, Playing::now(seconds));
         }
         self.send(command);
     }
@@ -435,12 +450,7 @@ impl super::App {
     }
 
     pub(super) fn progress(&self, id: u64) -> Option<f32> {
-        let started = self.playing.get(&id)?;
-        let (Some(clip), Some(Audio::Ready(samples))) = (self.board.get(id), self.audio.get(&id))
-        else {
-            return None;
-        };
-        Some(started.elapsed().as_secs_f32() / played(clip, samples))
+        self.playing.get(&id).map(Playing::progress)
     }
 
     pub(super) fn send(&mut self, command: Command) {

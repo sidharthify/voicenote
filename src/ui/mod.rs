@@ -12,6 +12,7 @@ mod bar;
 mod board;
 mod panel;
 mod settings;
+mod speech;
 pub mod theme;
 
 pub use add::{LINK_FIELD, Link, add_menu};
@@ -19,6 +20,7 @@ pub use bar::{banner, status_bar, top_bar};
 pub use board::{Pad, Status, board, columns, empty};
 pub use panel::{NAME_FIELD, Panel};
 pub use settings::Settings;
+pub use speech::{Busy, SPEECH_FIELD, Speech};
 
 pub const PAD_WIDTH: f32 = 176.0;
 pub const PAD_HEIGHT: f32 = 92.0;

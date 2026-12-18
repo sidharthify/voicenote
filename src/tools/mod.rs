@@ -8,6 +8,7 @@ use std::io;
 use anyhow::anyhow;
 
 pub mod download;
+pub mod speech;
 
 fn on_path(program: &str) -> bool {
     env::var_os("PATH")

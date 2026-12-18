@@ -11,9 +11,10 @@ use crate::ui::theme::{self, Fonts, Tone};
 
 pub const LINK_FIELD: &str = "link";
 
-const ITEMS: [(&str, &str, Message); 2] = [
+const ITEMS: [(&str, &str, Message); 3] = [
     ("Audio files", "Ctrl+O", Message::AddSounds),
     ("From a link", "Ctrl+L", Message::OpenLink),
+    ("Text to speech", "Ctrl+T", Message::OpenSpeech),
 ];
 
 // the ways to add a pad, shown under the add button.

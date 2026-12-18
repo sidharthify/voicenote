@@ -19,6 +19,7 @@ impl super::App {
             } => Some(match (key.as_ref(), modifiers.command()) {
                 (Key::Character("o"), true) => Message::AddSounds,
                 (Key::Character("l"), true) => Message::OpenLink,
+                (Key::Character("t"), true) => Message::OpenSpeech,
                 (Key::Character("q"), true) => Message::Quit,
                 (Key::Character("z"), true) => Message::Undo(1),
                 (Key::Character(","), true) => Message::ToggleSettings,

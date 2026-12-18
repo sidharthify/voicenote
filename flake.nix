@@ -20,6 +20,8 @@
         libxi
         libxrandr
       ];
+      # link import and text to speech run these, and system ones win
+      tools = [ pkgs.yt-dlp pkgs.ffmpeg pkgs.piper-tts ];
     in
     {
       packages.${system}.default = pkgs.rustPlatform.buildRustPackage {
@@ -27,13 +29,15 @@
         version = "0.1.0";
         src = ./.;
         cargoLock.lockFile = ./Cargo.lock;
-        inherit nativeBuildInputs buildInputs;
+        inherit buildInputs;
+        nativeBuildInputs = nativeBuildInputs ++ [ pkgs.makeWrapper ];
         postInstall = ''
           install -Dm644 assets/io.github.sidharthify.voicenote.desktop -t $out/share/applications
           install -Dm644 assets/voicenote.svg $out/share/icons/hicolor/scalable/apps/io.github.sidharthify.voicenote.svg
         '';
         postFixup = ''
           patchelf --add-rpath ${pkgs.lib.makeLibraryPath runtimeLibs} $out/bin/voicenote
+          wrapProgram $out/bin/voicenote --suffix PATH : ${pkgs.lib.makeBinPath tools}
         '';
       };
 
@@ -45,7 +49,7 @@
           pkgs.clippy
           pkgs.rustfmt
           pkgs.rust-analyzer
-        ];
+        ] ++ tools;
         LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath runtimeLibs;
       };
     };

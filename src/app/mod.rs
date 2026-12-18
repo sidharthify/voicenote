@@ -22,12 +22,14 @@ use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
 use crate::engine::{Engine, Mics, Mode, Output};
-use crate::tools::download;
+use crate::tools::{self, download};
 use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
 use crate::ui::{self, Status};
+use speech::{SpeechState, Spoken};
 
 mod hotkeys;
 mod keys;
+mod speech;
 mod talk;
 mod tasks;
 mod update;
@@ -113,6 +115,14 @@ pub enum Message {
     FetchLink,
     Download(download::Event),
     CloseLink,
+    OpenSpeech,
+    SpeechInput(String),
+    DownloadVoice,
+    Voice(tools::speech::Event),
+    Speak,
+    SaveSpeech,
+    Spoken(Result<Spoken, String>),
+    CloseSpeech,
     Picked(Vec<PathBuf>),
     Dropped(PathBuf),
     Loaded(u64, Audio, Option<f32>),
@@ -169,6 +179,25 @@ pub enum Message {
     Quit,
 }
 
+// a sound that's playing, with how long it runs once trimmed.
+struct Playing {
+    started: Instant,
+    seconds: f32,
+}
+
+impl Playing {
+    fn now(seconds: f32) -> Self {
+        Self {
+            started: Instant::now(),
+            seconds,
+        }
+    }
+
+    fn progress(&self) -> f32 {
+        self.started.elapsed().as_secs_f32() / self.seconds
+    }
+}
+
 // removed counts the pads taken off while this notice showed, and its undo
 // brings all of them back. a notice with an expiry goes away by itself once
 // the timer with the same number fires, so an older timer leaves it be.
@@ -199,7 +228,7 @@ pub struct App {
     config_path: PathBuf,
     board: Board,
     audio: HashMap<u64, Audio>,
-    playing: HashMap<u64, Instant>,
+    playing: HashMap<u64, Playing>,
     engine: Result<Engine, String>,
     mic: Option<String>,
     mics: Mics,
@@ -224,6 +253,7 @@ pub struct App {
     panel: bool,
     add_menu: bool,
     link: Option<LinkState>,
+    speech: Option<SpeechState>,
     notice: Option<Notice>,
     expiries: u64,
     hotkeys: Hotkeys,
@@ -308,6 +338,7 @@ impl App {
             panel: false,
             add_menu: false,
             link: None,
+            speech: None,
             notice: notice.map(Notice::plain),
             expiries: 0,
             hotkeys,
@@ -355,6 +386,18 @@ impl App {
                     url: &link.url,
                     progress: link.progress,
                     error: link.error.as_deref(),
+                    fonts,
+                }
+                .view(),
+            );
+        }
+        if let Some(state) = &self.speech {
+            layout = layout.push(
+                ui::Speech {
+                    text: &state.text,
+                    voice: state.voice,
+                    busy: state.busy,
+                    error: state.error.as_deref(),
                     fonts,
                 }
                 .view(),
