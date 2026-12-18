@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::clip::RATE;
-use super::{Command, Mode};
+use super::{Command, Mode, Span};
 
 const MAX_VOICES: usize = 32;
 const FADE_FRAMES: usize = RATE as usize / 200;
@@ -16,10 +16,12 @@ pub struct Mixer {
     volume: f32,
 }
 
+// positions and spans count frames, one left and right sample pair each.
 struct Voice {
     id: u64,
     samples: Arc<[f32]>,
     gain: f32,
+    span: Span,
     position: usize,
     fade: Option<usize>,
 }
@@ -39,7 +41,8 @@ impl Mixer {
                 samples,
                 gain,
                 mode,
-            } => self.play(id, samples, gain, mode),
+                span,
+            } => self.play(id, samples, gain, mode, span),
             Command::Stop(id) => self.stop(|voice| voice.id == id),
             Command::StopAll => self.stop(|_| true),
             Command::SetVolume(volume) => self.volume = volume,
@@ -62,7 +65,7 @@ impl Mixer {
     }
 
     // hold plays like restart here. the ui sends a stop when the key is let go.
-    fn play(&mut self, id: u64, samples: Arc<[f32]>, gain: f32, mode: Mode) {
+    fn play(&mut self, id: u64, samples: Arc<[f32]>, gain: f32, mode: Mode, span: Span) {
         let playing = self
             .voices
             .iter()
@@ -73,12 +76,14 @@ impl Mixer {
         if playing && mode == Mode::Toggle {
             return;
         }
+        let span = span.within(samples.len() / 2);
         if self.voices.len() < MAX_VOICES {
             self.voices.push(Voice {
                 id,
                 samples,
                 gain,
-                position: 0,
+                position: span.start,
+                span,
                 fade: None,
             });
         }
@@ -102,35 +107,58 @@ impl Default for Mixer {
 }
 
 impl Voice {
+    fn end(&self) -> usize {
+        self.span.end
+    }
+
     fn mix_into(&mut self, out: &mut [f32]) {
+        let start = self.position;
+        let end = self.end();
         let (out, _) = out.as_chunks_mut::<2>();
-        let (remaining, _) = self.samples[self.position..].as_chunks::<2>();
-        let frames = out
+        let (frames, _) = self.samples[start * 2..end * 2].as_chunks::<2>();
+        let count = out
             .len()
-            .min(remaining.len())
+            .min(frames.len())
             .min(self.fade.unwrap_or(usize::MAX));
-        for ([out_left, out_right], [left, right]) in out.iter_mut().zip(remaining).take(frames) {
-            let gain = match &mut self.fade {
-                Some(frames_left) => {
-                    *frames_left -= 1;
-                    self.gain * *frames_left as f32 / FADE_FRAMES as f32
-                }
-                None => self.gain,
-            };
+        for (index, ([out_left, out_right], [left, right])) in
+            out.iter_mut().zip(frames).take(count).enumerate()
+        {
+            if let Some(frames_left) = &mut self.fade {
+                *frames_left -= 1;
+            }
+            let gain = self.gain * envelope(self.span, end, start + index, self.fade);
             *out_left += left * gain;
             *out_right += right * gain;
         }
-        self.position += frames * 2;
+        self.position += count;
     }
 
     fn is_done(&self) -> bool {
-        self.position == self.samples.len() || self.fade == Some(0)
+        self.position >= self.end() || self.fade == Some(0)
+    }
+}
+
+// trim fades and the short stop fade multiply, so a pad stopped during its
+// fade out keeps going down from where it was.
+fn envelope(span: Span, end: usize, position: usize, stop: Option<usize>) -> f32 {
+    let fade_in = ramp(position - span.start, span.fade_in);
+    let fade_out = ramp(end - position, span.fade_out);
+    let stop = stop.map_or(1.0, |frames_left| frames_left as f32 / FADE_FRAMES as f32);
+    fade_in * fade_out * stop
+}
+
+fn ramp(frames: usize, length: usize) -> f32 {
+    if frames >= length {
+        1.0
+    } else {
+        frames as f32 / length as f32
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::engine::Span;
 
     const BLOCK: usize = 256;
 
@@ -144,6 +172,17 @@ mod tests {
             samples: samples.clone(),
             gain: 1.0,
             mode,
+            span: Span::whole(samples.len() / 2),
+        });
+    }
+
+    fn play_span(mixer: &mut Mixer, samples: &Arc<[f32]>, span: Span) {
+        mixer.apply(Command::Play {
+            id: 1,
+            samples: samples.clone(),
+            gain: 1.0,
+            mode: Mode::Restart,
+            span,
         });
     }
 
@@ -190,7 +229,7 @@ mod tests {
         assert_eq!(mixer.voices.len(), 1);
         assert_eq!(
             mixer.voices[0].position,
-            FADE_FRAMES.div_ceil(BLOCK) * BLOCK * 2
+            FADE_FRAMES.div_ceil(BLOCK) * BLOCK
         );
     }
 
@@ -257,6 +296,64 @@ mod tests {
             play(&mut mixer, 1, &samples, Mode::Overlap);
         }
         assert!(block(&mut mixer).iter().all(|&sample| sample == 1.0));
+    }
+
+    #[test]
+    fn trim_plays_only_the_span() {
+        let mut mixer = Mixer::new();
+        let samples: Arc<[f32]> = (0..BLOCK * 2).flat_map(|frame| [frame as f32; 2]).collect();
+        let span = Span {
+            start: 10,
+            end: 20,
+            ..Span::whole(BLOCK)
+        };
+        play_span(&mut mixer, &samples, span);
+        mixer.apply(Command::SetVolume(1.0 / 1024.0));
+        let out = block(&mut mixer);
+        assert_eq!(out[0], 10.0 / 1024.0);
+        assert_eq!(out[2 * 9], 19.0 / 1024.0);
+        assert!(out[2 * 10..].iter().all(|&sample| sample == 0.0));
+        assert!(!mixer.is_playing());
+    }
+
+    #[test]
+    fn fades_rise_and_fall() {
+        let mut mixer = Mixer::new();
+        let span = Span {
+            fade_in: 100,
+            fade_out: 100,
+            ..Span::whole(BLOCK)
+        };
+        play_span(&mut mixer, &clip(BLOCK), span);
+        let out = block(&mut mixer);
+        assert_eq!(out[0], 0.0);
+        assert!(out[2 * 50] > 0.2 && out[2 * 50] < 0.3);
+        assert_eq!(out[2 * 128], 0.5);
+        assert!(out[2 * (BLOCK - 1)] < 0.01);
+    }
+
+    #[test]
+    fn span_past_the_clip_is_clamped() {
+        let span = Span {
+            start: 500,
+            end: 900,
+            fade_in: 300,
+            fade_out: 300,
+        };
+        let span = span.within(600);
+        assert_eq!((span.start, span.end), (500, 600));
+        assert_eq!(span.fade_in + span.fade_out, 100);
+        let mut mixer = Mixer::new();
+        play_span(
+            &mut mixer,
+            &clip(BLOCK),
+            Span {
+                start: 900,
+                ..Span::whole(1000)
+            },
+        );
+        block(&mut mixer);
+        assert!(!mixer.is_playing());
     }
 
     #[test]

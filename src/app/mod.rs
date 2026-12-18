@@ -12,7 +12,7 @@ use iced::widget::{Column, row};
 use iced::{Element, Length, Size, Subscription, Task, Theme, event, window};
 
 use crate::board::config::{self, Config};
-use crate::board::{Board, Clip};
+use crate::board::{Board, Clip, Edge};
 use crate::board::{TalkKey, Trigger};
 use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::talk::{self as push_to_talk, Talk};
@@ -94,6 +94,7 @@ pub enum Message {
     Rename(u64, String),
     SetMode(u64, Mode),
     SetClipVolume(u64, f32),
+    SetTrim(u64, Edge, f32),
     Shift(u64, isize),
     Remove(u64),
     Undo(usize),
@@ -325,6 +326,7 @@ impl App {
                     clip,
                     hotkey: self.hotkey_label(target),
                     capturing: self.capturing == Some(Capture::Hotkey(target)),
+                    length: self.length(clip.id),
                     fonts,
                 }
                 .view()
@@ -354,7 +356,7 @@ impl App {
     fn pad<'a>(&'a self, clip: &'a Clip) -> Element<'a, Message> {
         let status = match self.audio.get(&clip.id) {
             Some(Audio::Ready(samples)) => Status::Ready {
-                seconds: seconds(samples),
+                seconds: played(clip, samples),
             },
             Some(Audio::Missing) => Status::Missing,
             Some(Audio::Broken) => Status::Broken,
@@ -373,6 +375,22 @@ impl App {
     }
 }
 
+impl App {
+    // the full length of a loaded clip, before any trim.
+    fn length(&self, id: u64) -> Option<f32> {
+        match self.audio.get(&id) {
+            Some(Audio::Ready(samples)) => Some(seconds(samples)),
+            _ => None,
+        }
+    }
+}
+
 fn seconds(samples: &[f32]) -> f32 {
     samples.len() as f32 / (CHANNELS as f32 * RATE as f32)
+}
+
+// how long a pad plays once its trim is applied.
+fn played(clip: &Clip, samples: &[f32]) -> f32 {
+    let span = clip.span(samples.len() / 2);
+    (span.end - span.start) as f32 / RATE as f32
 }

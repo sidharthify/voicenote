@@ -24,6 +24,41 @@ pub enum Mode {
     Hold,
 }
 
+// the part of a clip to play and how long it fades in and out, in frames.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub start: usize,
+    pub end: usize,
+    pub fade_in: usize,
+    pub fade_out: usize,
+}
+
+impl Span {
+    pub fn whole(frames: usize) -> Self {
+        Self {
+            start: 0,
+            end: frames,
+            fade_in: 0,
+            fade_out: 0,
+        }
+    }
+
+    // a span that fits inside a clip of this many frames, with fades that
+    // don't overlap.
+    pub fn within(self, frames: usize) -> Self {
+        let end = self.end.min(frames);
+        let start = self.start.min(end);
+        let length = end - start;
+        let fade_in = self.fade_in.min(length);
+        Self {
+            start,
+            end,
+            fade_in,
+            fade_out: self.fade_out.min(length - fade_in),
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Command {
     Play {
@@ -31,6 +66,7 @@ pub enum Command {
         samples: Arc<[f32]>,
         gain: f32,
         mode: Mode,
+        span: Span,
     },
     Stop(u64),
     StopAll,

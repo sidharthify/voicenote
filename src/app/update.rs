@@ -7,7 +7,7 @@ use iced::widget::operation;
 use iced::{Task, font, window};
 
 use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
-use super::{Audio, Capture, Message, Notice, UNDO_TIME, seconds, window_settings};
+use super::{Audio, Capture, Message, Notice, UNDO_TIME, played, window_settings};
 use crate::board::config::{self, Config};
 use crate::desktop::{about, tray};
 use crate::engine::{Command, Mode, Output};
@@ -70,6 +70,12 @@ impl super::App {
             Message::SetClipVolume(id, volume) => {
                 if let Some(clip) = self.board.get_mut(id) {
                     clip.volume = volume;
+                }
+            }
+            Message::SetTrim(id, edge, seconds) => {
+                let length = self.length(id);
+                if let (Some(clip), Some(length)) = (self.board.get_mut(id), length) {
+                    clip.set(edge, seconds, length);
                 }
             }
             Message::Shift(id, by) => {
@@ -308,6 +314,7 @@ impl super::App {
             samples: samples.clone(),
             gain: clip.gain.unwrap_or(1.0) * clip.volume,
             mode: clip.mode,
+            span: clip.span(samples.len() / 2),
         };
         if clip.mode == Mode::Toggle && self.playing.contains_key(&id) {
             self.playing.remove(&id);
@@ -367,10 +374,11 @@ impl super::App {
 
     pub(super) fn progress(&self, id: u64) -> Option<f32> {
         let started = self.playing.get(&id)?;
-        let Some(Audio::Ready(samples)) = self.audio.get(&id) else {
+        let (Some(clip), Some(Audio::Ready(samples))) = (self.board.get(id), self.audio.get(&id))
+        else {
             return None;
         };
-        Some(started.elapsed().as_secs_f32() / seconds(samples))
+        Some(started.elapsed().as_secs_f32() / played(clip, samples))
     }
 
     pub(super) fn send(&mut self, command: Command) {
