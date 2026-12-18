@@ -5,7 +5,7 @@ use iced::widget::{
 };
 use iced::{Alignment, Element, Length, mouse};
 
-use super::{BODY, GAP, Icon, MODES, NAME, PAD_HEIGHT, PAD_WIDTH, PADDING, SMALL, icon, labeled};
+use super::{GAP, Icon, MODES, NAME, PAD_HEIGHT, PAD_WIDTH, PADDING, SMALL, icon, labeled};
 use crate::app::Message;
 use crate::board::Clip;
 use crate::engine::Mode;
@@ -20,10 +20,6 @@ pub fn empty<'a>(fonts: Fonts) -> Element<'a, Message> {
         text("Drop audio files here, or press Ctrl+O")
             .size(NAME)
             .font(fonts.medium),
-        text("Each file becomes a pad. Click a pad to play it to the people you're talking to.")
-            .size(BODY)
-            .font(fonts.regular)
-            .style(theme::text(Tone::Muted)),
         button(labeled(Icon::Plus, "Add sounds", Tone::OnAccent, fonts))
             .padding([8, 14])
             .style(theme::primary)

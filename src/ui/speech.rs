@@ -79,21 +79,13 @@ impl<'a> Speech<'a> {
                 .align_y(Alignment::Center)
                 .into()
             };
-        let note = match (self.error, self.voice) {
-            (Some(error), _) => Some((format!("Couldn't do that. {error}"), Tone::Danger)),
-            (None, true) => Some((
-                "Say it plays into the mic now. Save as pad keeps it.".to_owned(),
-                Tone::Muted,
-            )),
-            (None, false) => None,
-        };
         let mut sheet = column![line].spacing(6);
-        if let Some((note, tone)) = note {
+        if let Some(error) = self.error {
             sheet = sheet.push(
-                text(note)
+                text(format!("Couldn't do that. {error}"))
                     .size(SMALL)
                     .font(fonts.regular)
-                    .style(theme::text(tone)),
+                    .style(theme::text(Tone::Danger)),
             );
         }
         if let Some(Busy::Voice(progress)) = self.busy {

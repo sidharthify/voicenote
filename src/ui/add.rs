@@ -77,24 +77,20 @@ impl<'a> Link<'a> {
             .padding(6)
             .style(theme::quiet)
             .on_press(Message::CloseLink);
-        let note = match (self.error, self.progress) {
-            (Some(error), _) => text(format!("Couldn't add it. {error}")),
-            (None, Some(_)) => text("Downloading the audio with yt-dlp"),
-            (None, None) => text("The audio is downloaded with yt-dlp and added as a pad"),
-        };
         let mut line = column![
             row![field, fetch, close]
                 .spacing(8)
-                .align_y(Alignment::Center),
-            note.size(SMALL)
-                .font(fonts.regular)
-                .style(theme::text(if self.error.is_some() {
-                    Tone::Danger
-                } else {
-                    Tone::Muted
-                })),
+                .align_y(Alignment::Center)
         ]
         .spacing(6);
+        if let Some(error) = self.error {
+            line = line.push(
+                text(format!("Couldn't add it. {error}"))
+                    .size(SMALL)
+                    .font(fonts.regular)
+                    .style(theme::text(Tone::Danger)),
+            );
+        }
         if let Some(progress) = self.progress {
             line = line.push(progress_bar(0.0..=1.0, progress).girth(4));
         }
