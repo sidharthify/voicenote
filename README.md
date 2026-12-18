@@ -8,68 +8,63 @@
   <img src="docs/screenshot.png" alt="The voicenote window">
 </p>
 
-A soundboard for Linux. It plays sound clips into a virtual microphone, so people in Discord, games or calls hear them, and you hear them too.
+## Overview
+> [!NOTE]
+> voicenote is still a work in progress. Everything below works, but there's no tagged release yet and things will move around.
 
-voicenote is a work in progress. Everything below works today, but there's no tagged release yet and things will change.
+---
 
-## What it does
+voicenote is a soundboard for Linux. It adds a mic called "voicenote" to PipeWire, and whatever you play on it goes out to whoever's on the other end of your call, game or Discord server, while you hear it in your own headphones too. Your real mic gets linked straight into the voicenote mic inside the PipeWire graph, so your voice never actually passes through the app and doesn't pick up any extra latency, the sounds just get mixed in on top of it. All you have to do is pick voicenote as the input in your voice app (or set it as your default input) and add some sounds.
 
-voicenote adds a mic called "voicenote" to PipeWire. Your real mic is linked straight into it inside the PipeWire graph, so your voice reaches the other side untouched and with no added latency, and the clips you press are mixed in on top.
+Every sound is a pad on the board. You can add them with the file dialog, by dropping files onto the window, from a link, or by typing something for it to say. Each clip gets its loudness measured once when you add it (EBU R128), so a quiet clip and a really loud one end up at about the same level and you don't blow anyone's ears out.
 
-- A board of pads. Add clips with the file dialog, by dropping files on the window, from a link through yt-dlp, or by typing a line for Piper to speak. Rename, reorder and remove them, and undo a removal.
-- A panel per pad, opened with a right click, with its name, playback mode, hotkey and volume.
-- An audio editor with a waveform. Drag the start and end, add fades, preview it, then save it as a new pad or in place of the old one. The original file is never changed. Downloads from a link open here before they become a pad.
-- Two volume sliders, one for what others hear and one for what you hear.
-- Loudness matching. Each clip is measured once (EBU R128), so every pad plays at about the same level.
-- Four playback modes per pad. Pressing again can restart the clip, layer another copy, or stop it, or the pad plays only while held.
-- Global hotkeys per pad, plus keys for stop all and replay. On Wayland they go through the GlobalShortcuts portal, on X11 voicenote grabs them itself.
-- Push-to-talk holding. If your voice app uses push-to-talk, voicenote holds that key (or mouse side button) while a sound plays, so it actually transmits.
-- Instant replay. voicenote keeps the last 40 seconds of desktop audio, never your mic, and Replay saves it as a pad.
-- Voice effects on your mic: pitch up, pitch down, robot, radio and echo.
-- A mic picker that starts on the system default input.
-- A tray icon, so the window can be closed while voicenote keeps running. This can be turned off in settings.
-- D-Bus control and a CLI, see below.
-- Full keyboard control. Arrows move between pads, Enter or Space plays, F2 renames, Delete removes, Ctrl+Z undoes, Shift+F10 opens a pad's panel, Ctrl+O, Ctrl+L and Ctrl+T add sounds, Ctrl+, opens settings and Ctrl+Q quits.
-- Themes. It follows the system light or dark setting with Catppuccin, or you can pick any of iced's built-in themes. JetBrains Mono by default, any installed font, or a font file of your own.
+---
 
-## Planned
+### Pads
 
-- Windows and macOS builds
+Clicking a pad plays it, and right clicking it opens a panel on the side with its name, its hotkey, its volume and what pressing it again should do. It can restart the sound, layer another copy on top, stop it, or only play while you're holding it down. The two sliders up top are for what others hear and what you hear, and they're separate so you can keep your own headphones quiet without making the sounds any quieter for everyone else. Stop all is always there (Esc does the same thing).
 
-## Install
+Removing a pad shows an undo line for a few seconds, and Ctrl+Z works too. Everything can be done from the keyboard, the arrows move between pads, Enter or Space plays one, F2 renames it, Delete removes it, Shift+F10 opens its panel and Ctrl+, opens settings.
 
-There's no tagged release yet. Once there is, an AppImage is on the [Releases](https://github.com/sidharthify/voicenote/releases/latest) page. Until then it's Nix or a build from source.
+---
 
-With Nix:
+### Editing
 
-```sh
-nix run github:sidharthify/voicenote
-```
+**Edit audio** in a pad's panel opens the clip as a waveform. You drag the start and end handles to keep only the part you want, set a fade in and a fade out, and hit preview to hear just that bit. Saving asks whether you want it as a new pad or in place of the old one, and either way it writes a new file, so the original on your disk never gets touched.
 
-On NixOS, add the flake as an input and put `inputs.voicenote.packages.x86_64-linux.default` in your packages. That also installs the desktop entry and icon, and brings yt-dlp, ffmpeg and Piper along for link import and text to speech.
+Links go through yt-dlp. Paste a YouTube link (or anything else yt-dlp can handle), it downloads the audio with a progress bar, and the editor opens on it before it becomes a pad, because you almost never want the whole video.
 
-From source, you need Rust, pkg-config, clang and the PipeWire 1.0 development headers:
+---
 
-```sh
-cargo build --release
-./target/release/voicenote
-```
+### Text to speech
 
-Link import needs `yt-dlp` on your PATH (and `ffmpeg` to convert anything that isn't m4a), and text to speech needs `piper`.
+Type a line and voicenote says it into the mic with Piper, or saves it as a pad. The first time you use it, it asks to download a voice (`en_US-lessac-medium`, about 63 MB) from the Piper project on Hugging Face, and it keeps it from then on.
 
-## Using it
+---
 
-1. Start voicenote. A mic called "voicenote" shows up in your sound settings.
-2. Set your default input to voicenote, or pick it as the input in Discord, your game or your call app.
-3. Add sounds and click a pad. Right-click a pad to change how it plays, set its hotkey or edit its audio.
+### Hotkeys and push-to-talk
 
-Downloads, replays, saved speech and edited audio go into a folder you can pick in settings. It's `~/.local/share/voicenote` until you do.
+Every pad can have a global hotkey, and so can stop all and saving a replay. On Wayland these go through the GlobalShortcuts portal, so KDE asks you once to allow them, and on X11 voicenote just grabs the keys itself.
 
-The first time you set a hotkey or a push-to-talk key, KDE asks once to allow it. Text to speech downloads a 63 MB voice (`en_US-lessac-medium`) from Hugging Face the first time, after asking. With a voice effect on, your mic runs through voicenote and reaches the other side about one PipeWire buffer later (around 20 ms at the usual setting). With no effect it stays linked directly.
+If your voice app uses push-to-talk, set the same key in settings and voicenote holds it down for you while a sound plays, otherwise nobody hears anything. It goes down with the first sound and comes back up 150 ms after the last one ends, so the tail doesn't get cut off. It can be a keyboard key or a mouse side button (since that's what most people use), and it goes through the RemoteDesktop portal, which KDE also asks about once.
 
-## Command line
+---
 
-With voicenote running, the same binary controls it:
+### Instant replay
+
+voicenote keeps the last 40 seconds of whatever's playing on your desktop (never your mic) in memory. Press **Replay**, or its hotkey, and those 40 seconds get saved as a pad, which is great for clipping something funny someone just said.
+
+---
+
+### Voice effects
+
+There's a picker next to the mic for pitch up, pitch down, robot, radio and echo. With an effect on, your mic has to go through voicenote to get processed, so it reaches the other side about one PipeWire buffer later (around 20 ms at the usual setting). With no effect it stays linked directly like before.
+
+---
+
+### Command line
+
+With voicenote running, the same binary controls it, which is handy for scripts or binding a sound to something outside the app:
 
 ```sh
 voicenote play airhorn
@@ -80,41 +75,85 @@ voicenote list
 voicenote show
 ```
 
-These call the `io.github.sidharthify.voicenote1` interface on the session bus at `/io/github/sidharthify/voicenote`, which you can also use directly. Starting voicenote a second time just brings up the open window.
+These just call the `io.github.sidharthify.voicenote1` interface on the session bus (at `/io/github/sidharthify/voicenote`), which you can poke at directly too. Starting voicenote a second time brings up the window that's already open instead of starting another copy.
 
-## Requirements and limits
-
-- Linux with PipeWire 1.0 or newer.
-- No Windows or macOS builds yet.
-- Global hotkeys need the GlobalShortcuts portal, which KDE Plasma and GNOME 48 or newer have. Some wlroots compositors don't.
-- Push-to-talk holding needs the RemoteDesktop portal.
-- The tray needs a StatusNotifierItem host. KDE Plasma has one, GNOME needs the AppIndicator extension. Without one, closing the window quits voicenote.
+Things to keep in mind:
+- You need PipeWire 1.0 or newer.
+- Global hotkeys need the GlobalShortcuts portal, which KDE Plasma and GNOME 48 or newer have. Some wlroots compositors don't, and there's not much I can do about that.
+- The tray icon needs a StatusNotifierItem host. KDE has one, GNOME needs the AppIndicator extension. Without one, closing the window just quits voicenote, so it never ends up running where you can't see it.
+- Downloads, replays, saved speech and edits go into `~/.local/share/voicenote` until you pick another folder in settings, and each kind gets its own folder in there.
+- The board and your settings live in `~/.config/voicenote/board.toml`, and you can edit it by hand if you want to.
+- Link import needs `yt-dlp` on your PATH (and `ffmpeg` for anything that isn't m4a), and text to speech needs `piper`. The Nix package brings all three along.
 - Opus files don't decode yet.
+- There's no Windows or macOS build yet, those are next.
 
-## For developers
+## Building
+
+You need Rust, pkg-config, clang and the PipeWire development headers. With Nix all of that comes from the flake:
 
 ```sh
 nix develop
 cargo run
-cargo test
-cargo clippy --all-targets -- -D warnings
 ```
 
-`cargo test -- --ignored` also runs the tests that download from Hugging Face and call Piper.
+Without it:
 
-Layout of `src/`:
+```sh
+cargo build --release
+./target/release/voicenote
+```
 
-- `app/` holds the iced state, messages, update and view, plus hotkeys, push-to-talk, speech, shortcuts and background tasks
-- `ui/` holds the view pieces and `theme.rs`, where every style reads the theme palette
-- `engine/` holds clip decoding and loudness, the mixer, effects, the replay buffer and the PipeWire backend
-- `board/` holds the pads the user edits, their keys and the TOML config
-- `desktop/` holds the portals, the tray, D-Bus control and the about links
-- `tools/` runs yt-dlp and Piper
+Tests are `cargo test`, and `cargo test -- --ignored` also runs the two that download from Hugging Face and call Piper. If you want to change something and need to know where it lives, [docs/CODE.md](./docs/CODE.md) goes over what every module does.
 
-The PipeWire stream callbacks run on the real-time thread. They never allocate, lock, block, log or panic. Clips are decoded to 48 kHz stereo before a mixer ever sees them, and the UI keeps every clip alive until no mixer holds it, so memory is never freed inside a callback.
+## Usage
 
-To add a theme, add a `Theme::custom(name, palette)` to `Choice::all` in `src/ui/theme.rs`. The styles pick it up from the palette.
+The quickest way to try it is:
+
+```sh
+nix run github:sidharthify/voicenote
+```
+
+On NixOS, add the flake as an input and put `inputs.voicenote.packages.x86_64-linux.default` in your packages, which also installs the desktop entry and the icon. Once there's a tagged release, there'll be an AppImage on the [Releases](https://github.com/sidharthify/voicenote/releases/latest) page too.
 
 ## License
 
-GPL-3.0-or-later, see `LICENSE`. JetBrains Mono is under the SIL Open Font License 1.1 and the Lucide icons are under the ISC license. Their license files are in `assets/`.
+This project is licensed under the **GNU General Public License v3.0 or later (GPL-3.0-or-later)**.
+
+Key points to be aware of:
+
+* You are free to use, modify, and distribute the software.
+* If you distribute it (or anything built from it), you have to make the source available under the same license.
+* You must keep the copyright notice and the license text when redistributing.
+* There is no warranty of any kind.
+
+For full details, please refer to the [LICENSE](./LICENSE) file.
+
+## Acknowledgments
+
+### JetBrains Mono
+The default font, bundled in `assets/fonts`. [`JetBrains Mono`](https://github.com/JetBrains/JetBrainsMono) is licensed under the [SIL Open Font License 1.1](./assets/fonts/OFL.txt).
+
+> © The JetBrains Mono Project Authors.
+
+### Lucide
+The icons in `assets/icons` come from [`Lucide`](https://github.com/lucide-icons/lucide), licensed under the [ISC License](./assets/icons/LICENSE).
+
+> © Lucide Icons and Contributors.
+
+### Piper
+Not bundled, but text to speech is all [`Piper`](https://github.com/OHF-Voice/piper1-gpl), and the voice comes from [`piper-voices`](https://huggingface.co/rhasspy/piper-voices).
+
+### yt-dlp
+Also not bundled. Every link import is [`yt-dlp`](https://github.com/yt-dlp/yt-dlp) doing the actual work.
+
+### iced and pipewire-rs
+The window is [`iced`](https://github.com/iced-rs/iced), and everything that talks to PipeWire goes through [`pipewire-rs`](https://gitlab.freedesktop.org/pipewire/pipewire-rs). The Catppuccin themes are the ones iced ships with.
+
+## Disclaimer
+
+This software is provided **"as is"** without any warranty of any kind, express or implied. By using it, you acknowledge that:
+
+* Whatever you press goes out to everyone in the call, so be careful with the loud ones.
+* Holding your push-to-talk key means everyone hears your mic for as long as a sound plays, not just the sound.
+* You are solely responsible for any consequences resulting from the use, misuse, or inability to use this software.
+* The maintainers and contributors of this project are **not liable for any damage**, data loss or device malfunction that may arise.
