@@ -11,6 +11,7 @@ use super::{Audio, Capture, Message, Notice, UNDO_TIME, played, window_settings}
 use crate::board::config::{self, Config};
 use crate::desktop::{about, tray};
 use crate::engine::{Command, Mode, Output};
+use crate::tools::download;
 use crate::ui;
 use crate::ui::theme::{DEFAULT_FAMILY, FontChoice, Fonts};
 
@@ -22,7 +23,55 @@ impl super::App {
 
     fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
-            Message::AddSounds => return Task::perform(pick(), Message::Picked),
+            Message::AddSounds => {
+                self.add_menu = false;
+                return Task::perform(pick(), Message::Picked);
+            }
+            Message::ToggleAddMenu => self.add_menu = !self.add_menu,
+            Message::OpenLink => {
+                self.add_menu = false;
+                self.link.get_or_insert_default();
+                return operation::focus(ui::LINK_FIELD);
+            }
+            Message::LinkInput(url) => {
+                if let Some(link) = &mut self.link {
+                    link.url = url;
+                    link.error = None;
+                }
+            }
+            Message::FetchLink => {
+                let Some(link) = &mut self.link else {
+                    return Task::none();
+                };
+                if link.progress.is_some() || link.url.trim().is_empty() {
+                    return Task::none();
+                }
+                link.progress = Some(0.0);
+                link.error = None;
+                let dir = dirs::data_dir()
+                    .unwrap_or_default()
+                    .join("voicenote/downloads");
+                return Task::run(
+                    download::start(link.url.trim().to_owned(), dir),
+                    Message::Download,
+                );
+            }
+            Message::Download(download::Event::Progress(progress)) => {
+                if let Some(link) = &mut self.link {
+                    link.progress = Some(progress);
+                }
+            }
+            Message::Download(download::Event::Done(path)) => {
+                self.link = None;
+                return self.add(vec![path]);
+            }
+            Message::Download(download::Event::Failed(error)) => {
+                if let Some(link) = &mut self.link {
+                    link.progress = None;
+                    link.error = Some(error);
+                }
+            }
+            Message::CloseLink => self.link = None,
             Message::Picked(paths) => return self.add(paths),
             Message::Dropped(path) => return self.add(vec![path]),
             Message::Loaded(id, audio, gain) => {
@@ -197,7 +246,11 @@ impl super::App {
                 }
             }
             Message::Escape => {
-                if self.settings {
+                if self.add_menu {
+                    self.add_menu = false;
+                } else if self.link.is_some() {
+                    self.link = None;
+                } else if self.settings {
                     self.settings = false;
                 } else if self.panel {
                     return self.update(Message::ClosePanel);

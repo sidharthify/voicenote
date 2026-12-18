@@ -19,7 +19,7 @@ pub fn top_bar<'a>(
         button(labeled(Icon::Plus, "Add sounds", Tone::OnAccent, fonts))
             .padding([8, 14])
             .style(theme::primary)
-            .on_press(Message::AddSounds),
+            .on_press(Message::ToggleAddMenu),
         volume(
             Icon::Mic,
             "What others hear",

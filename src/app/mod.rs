@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 use anyhow::Result;
 use iced::keyboard;
 use iced::theme::Mode as SystemMode;
-use iced::widget::{Column, row};
-use iced::{Element, Length, Size, Subscription, Task, Theme, event, window};
+use iced::widget::{Column, mouse_area, opaque, pin, row, space, stack};
+use iced::{Element, Length, Point, Size, Subscription, Task, Theme, event, window};
 
 use crate::board::config::{self, Config};
 use crate::board::{Board, Clip, Edge};
@@ -19,6 +19,7 @@ use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
 use crate::engine::{Engine, Mics, Mode, Output};
+use crate::tools::download;
 use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
 use crate::ui::{self, Status};
 
@@ -82,6 +83,12 @@ pub enum Audio {
 #[derive(Clone, Debug)]
 pub enum Message {
     AddSounds,
+    ToggleAddMenu,
+    OpenLink,
+    LinkInput(String),
+    FetchLink,
+    Download(download::Event),
+    CloseLink,
     Picked(Vec<PathBuf>),
     Dropped(PathBuf),
     Loaded(u64, Audio, Option<f32>),
@@ -156,6 +163,13 @@ impl Notice {
     }
 }
 
+#[derive(Default)]
+struct LinkState {
+    url: String,
+    progress: Option<f32>,
+    error: Option<String>,
+}
+
 pub struct App {
     config_path: PathBuf,
     board: Board,
@@ -183,6 +197,8 @@ pub struct App {
     selected: Option<u64>,
     hovered: Option<u64>,
     panel: bool,
+    add_menu: bool,
+    link: Option<LinkState>,
     notice: Option<Notice>,
     expiries: u64,
     hotkeys: Hotkeys,
@@ -250,6 +266,8 @@ impl App {
             selected: None,
             hovered: None,
             panel: false,
+            add_menu: false,
+            link: None,
             notice: notice.map(Notice::plain),
             expiries: 0,
             hotkeys,
@@ -287,6 +305,17 @@ impl App {
                 None,
                 fonts,
             ));
+        }
+        if let Some(link) = &self.link {
+            layout = layout.push(
+                ui::Link {
+                    url: &link.url,
+                    progress: link.progress,
+                    error: link.error.as_deref(),
+                    fonts,
+                }
+                .view(),
+            );
         }
         if let Some(notice) = &self.notice {
             let undo = (notice.removed > 0).then_some(("Undo", Message::Undo(notice.removed)));
@@ -340,7 +369,18 @@ impl App {
         if self.engine.is_ok() {
             layout = layout.push(ui::status_bar(&self.mics, self.mic.as_deref(), fonts));
         }
-        layout.into()
+        if !self.add_menu {
+            return layout.into();
+        }
+        let backdrop = mouse_area(space().width(Length::Fill).height(Length::Fill))
+            .on_press(Message::ToggleAddMenu)
+            .on_right_press(Message::ToggleAddMenu);
+        stack![
+            layout,
+            opaque(backdrop),
+            pin(ui::add_menu(fonts)).position(Point::new(ui::PADDING, 58.0)),
+        ]
+        .into()
     }
 
     fn theme(&self, _window: window::Id) -> Theme {

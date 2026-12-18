@@ -7,12 +7,14 @@ use crate::app::Message;
 use crate::engine::Mode;
 use theme::{Fonts, Tone};
 
+mod add;
 mod bar;
 mod board;
 mod panel;
 mod settings;
 pub mod theme;
 
+pub use add::{LINK_FIELD, Link, add_menu};
 pub use bar::{banner, status_bar, top_bar};
 pub use board::{Pad, Status, board, columns, empty};
 pub use panel::{NAME_FIELD, Panel};
