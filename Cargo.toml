@@ -10,6 +10,7 @@ repository = "https://github.com/sidharthify/voicenote"
 anyhow = "1"
 dirs = "7"
 ebur128 = "0.1"
+futures-channel = "0.3"
 iced = "0.14"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rfd = "0.18"

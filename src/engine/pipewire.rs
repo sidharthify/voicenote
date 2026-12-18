@@ -8,6 +8,7 @@ use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
 use anyhow::{Context, Result, anyhow};
+use futures_channel::mpsc::UnboundedSender;
 use pipewire as pw;
 use pw::core::CoreRc;
 use pw::link::Link;
@@ -21,8 +22,8 @@ use pw::stream::{StreamBox, StreamFlags, StreamListener};
 use pw::types::ObjectType;
 use rtrb::Consumer;
 
-use super::Command;
 use super::mixer::Mixer;
+use super::{Command, Mics, Source};
 use crate::clip::{CHANNELS, RATE};
 
 const NAME: &str = "voicenote";
@@ -32,19 +33,30 @@ const MAX_FRAMES: usize = 8192;
 
 // pipewire objects aren't Send, so everything pipewire lives on its own
 // thread and the rest of the app only ever talks to it through queues.
+enum Control {
+    UseMic(Option<String>),
+    Quit,
+}
+
 pub struct Backend {
-    quit: pw::channel::Sender<()>,
+    control: pw::channel::Sender<Control>,
     thread: Option<JoinHandle<()>>,
 }
 
 impl Backend {
-    pub fn start(to_mic: Consumer<Command>, monitor: Consumer<Command>) -> Result<Self> {
+    pub fn start(
+        to_mic: Consumer<Command>,
+        monitor: Consumer<Command>,
+        mic: Option<String>,
+        mics: UnboundedSender<Mics>,
+    ) -> Result<Self> {
         let (ready, ready_rx) = mpsc::channel();
-        let (quit, quit_rx) = pw::channel::channel();
+        let (control, control_rx) = pw::channel::channel();
         let thread = thread::Builder::new()
             .name("pipewire".into())
             .spawn(move || {
-                if let Err(error) = run(to_mic, monitor, quit_rx, &ready) {
+                if let Err(error) = run(to_mic, monitor, Graph::new(mic, mics), control_rx, &ready)
+                {
                     let _ = ready.send(Err(error));
                 }
             })?;
@@ -52,15 +64,19 @@ impl Backend {
             .recv()
             .map_err(|_| anyhow!("pipewire thread died"))??;
         Ok(Self {
-            quit,
+            control,
             thread: Some(thread),
         })
+    }
+
+    pub fn use_mic(&self, name: Option<String>) {
+        let _ = self.control.send(Control::UseMic(name));
     }
 }
 
 impl Drop for Backend {
     fn drop(&mut self) {
-        let _ = self.quit.send(());
+        let _ = self.control.send(Control::Quit);
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -70,7 +86,8 @@ impl Drop for Backend {
 fn run(
     to_mic: Consumer<Command>,
     monitor: Consumer<Command>,
-    quit: pw::channel::Receiver<()>,
+    graph: Graph,
+    control: pw::channel::Receiver<Control>,
     ready: &mpsc::Sender<Result<()>>,
 ) -> Result<()> {
     pw::init();
@@ -93,7 +110,7 @@ fn run(
         },
     )?;
 
-    let graph = Rc::new(RefCell::new(Graph::default()));
+    let graph = Rc::new(RefCell::new(graph));
     let registry = core.get_registry_rc()?;
     let _registry_listener = registry
         .add_listener_local()
@@ -118,9 +135,17 @@ fn run(
     let _to_mic = stream(&core, TO_MIC, false, to_mic)?;
     let _monitor = stream(&core, "voicenote-monitor", true, monitor)?;
 
-    let _quit = quit.attach(main_loop.loop_(), {
+    let _control = control.attach(main_loop.loop_(), {
         let main_loop = main_loop.clone();
-        move |()| main_loop.quit()
+        let core = core.clone();
+        move |control| match control {
+            Control::UseMic(name) => {
+                let mut graph = graph.borrow_mut();
+                graph.chosen_mic = name;
+                graph.relink(&core);
+            }
+            Control::Quit => main_loop.quit(),
+        }
     });
     let _ = ready.send(Ok(()));
     main_loop.run();
@@ -135,21 +160,53 @@ struct Port {
     channel: String,
 }
 
-#[derive(Default)]
+struct NodeInfo {
+    name: String,
+    description: String,
+    source: bool,
+}
+
 struct Graph {
-    nodes: HashMap<u32, String>,
+    nodes: HashMap<u32, NodeInfo>,
     ports: Vec<Port>,
     default_source: Option<String>,
+    chosen_mic: Option<String>,
     links: Vec<((Port, Port), Link)>,
     metadata: Option<(Metadata, MetadataListener)>,
+    mics: UnboundedSender<Mics>,
+    reported: Mics,
 }
 
 impl Graph {
+    fn new(chosen_mic: Option<String>, mics: UnboundedSender<Mics>) -> Self {
+        Self {
+            nodes: HashMap::new(),
+            ports: Vec::new(),
+            default_source: None,
+            chosen_mic,
+            links: Vec::new(),
+            metadata: None,
+            mics,
+            reported: Mics::default(),
+        }
+    }
+
     fn node(&self, name: &str) -> Option<u32> {
         self.nodes
             .iter()
-            .find(|(_, node)| *node == name)
+            .find(|(_, node)| node.name == name)
             .map(|(&id, _)| id)
+    }
+
+    // a mic the user picked wins while it's plugged in. otherwise the system
+    // default is used, so unplugging the picked mic never leaves you silent.
+    fn mic(&self) -> Option<u32> {
+        let virtual_mic = self.node(NAME);
+        self.chosen_mic
+            .iter()
+            .chain(&self.default_source)
+            .find_map(|name| self.node(name))
+            .filter(|&mic| Some(mic) != virtual_mic)
     }
 
     // the session manager won't route a playback stream into a source, so the
@@ -158,12 +215,7 @@ impl Graph {
         let Some(virtual_mic) = self.node(NAME) else {
             return Vec::new();
         };
-        let mic = self
-            .default_source
-            .as_deref()
-            .and_then(|name| self.node(name))
-            .filter(|&mic| mic != virtual_mic);
-        [mic, self.node(TO_MIC)]
+        [self.mic(), self.node(TO_MIC)]
             .into_iter()
             .flatten()
             .flat_map(|from| links(&self.ports, from, virtual_mic))
@@ -188,6 +240,28 @@ impl Graph {
             if let Ok(link) = create_link(core, &pair) {
                 self.links.push((pair, link));
             }
+        }
+        self.report();
+    }
+
+    fn report(&mut self) {
+        let mut sources: Vec<Source> = self
+            .nodes
+            .values()
+            .filter(|node| node.source && node.name != NAME)
+            .map(|node| Source {
+                name: node.name.clone(),
+                description: node.description.clone(),
+            })
+            .collect();
+        sources.sort_by(|a, b| a.description.cmp(&b.description));
+        let mics = Mics {
+            sources,
+            default: self.default_source.clone(),
+        };
+        if mics != self.reported {
+            self.reported = mics.clone();
+            let _ = self.mics.unbounded_send(mics);
         }
     }
 }
@@ -219,7 +293,18 @@ fn added(
     match global.type_ {
         ObjectType::Node => {
             if let Some(name) = props.get("node.name") {
-                graph.nodes.insert(global.id, name.to_owned());
+                let description = props
+                    .get("node.description")
+                    .or(props.get("node.nick"))
+                    .unwrap_or(name);
+                let node = NodeInfo {
+                    name: name.to_owned(),
+                    description: description.to_owned(),
+                    source: props
+                        .get("media.class")
+                        .is_some_and(|class| class.starts_with("Audio/Source")),
+                };
+                graph.nodes.insert(global.id, node);
             }
         }
         ObjectType::Port if props.get("port.monitor") != Some("true") => {
@@ -388,6 +473,19 @@ mod tests {
         }
     }
 
+    fn graph(nodes: &[(u32, &str)]) -> Graph {
+        let mut graph = Graph::new(None, futures_channel::mpsc::unbounded().0);
+        for &(id, name) in nodes {
+            let node = NodeInfo {
+                name: name.to_owned(),
+                description: name.to_owned(),
+                source: true,
+            };
+            graph.nodes.insert(id, node);
+        }
+        graph
+    }
+
     fn pairs(links: Vec<(Port, Port)>) -> Vec<(u32, u32)> {
         links
             .iter()
@@ -425,8 +523,7 @@ mod tests {
 
     #[test]
     fn virtual_mic_as_default_source_links_nothing() {
-        let mut graph = Graph::default();
-        graph.nodes.insert(20, NAME.to_owned());
+        let mut graph = graph(&[(20, NAME)]);
         graph.ports = vec![port(3, 20, false, "FL"), port(5, 20, true, "FL")];
         graph.default_source = Some(NAME.to_owned());
         assert!(graph.wanted_links().is_empty());
@@ -434,10 +531,7 @@ mod tests {
 
     #[test]
     fn links_mic_and_to_mic_stream_into_virtual_mic() {
-        let mut graph = Graph::default();
-        graph.nodes.insert(10, "mic".to_owned());
-        graph.nodes.insert(20, NAME.to_owned());
-        graph.nodes.insert(30, TO_MIC.to_owned());
+        let mut graph = graph(&[(10, "mic"), (20, NAME), (30, TO_MIC)]);
         graph.ports = vec![
             port(1, 10, true, "MONO"),
             port(3, 20, false, "FL"),

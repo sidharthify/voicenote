@@ -472,7 +472,7 @@ impl App {
 }
 
 fn start_engine(mic_volume: f32, monitor_volume: f32) -> Result<Engine, String> {
-    let mut engine = Engine::start().map_err(|error| format!("{error:#}"))?;
+    let (mut engine, _) = Engine::start(None).map_err(|error| format!("{error:#}"))?;
     engine.set_volume(Output::Mic, mic_volume);
     engine.set_volume(Output::Monitor, monitor_volume);
     Ok(engine)

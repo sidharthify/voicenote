@@ -7,6 +7,7 @@ mod pipewire;
 use std::sync::Arc;
 
 use anyhow::Result;
+use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use rtrb::{Producer, RingBuffer};
 use serde::{Deserialize, Serialize};
 
@@ -34,6 +35,19 @@ pub enum Command {
     SetVolume(f32),
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Source {
+    pub name: String,
+    pub description: String,
+}
+
+// every input the user could pick, plus the node name of the system default.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Mics {
+    pub sources: Vec<Source>,
+    pub default: Option<String>,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Output {
     Mic,
@@ -43,18 +57,22 @@ pub enum Output {
 pub struct Engine {
     queues: [Producer<Command>; 2],
     held: Vec<Arc<[f32]>>,
-    _backend: pipewire::Backend,
+    backend: pipewire::Backend,
 }
 
 impl Engine {
-    pub fn start() -> Result<Self> {
+    // mic is the node name of the input to use, or None for the system default.
+    // the receiver hears about every change to the inputs on the system.
+    pub fn start(mic: Option<String>) -> Result<(Self, UnboundedReceiver<Mics>)> {
         let (to_mic, to_mic_rx) = RingBuffer::new(QUEUE);
         let (monitor, monitor_rx) = RingBuffer::new(QUEUE);
-        Ok(Self {
+        let (mics, mics_rx) = unbounded();
+        let engine = Self {
             queues: [to_mic, monitor],
             held: Vec::new(),
-            _backend: pipewire::Backend::start(to_mic_rx, monitor_rx)?,
-        })
+            backend: pipewire::Backend::start(to_mic_rx, monitor_rx, mic, mics)?,
+        };
+        Ok((engine, mics_rx))
     }
 
     // every clip sent to a mixer is held here until no mixer has it anymore,
@@ -69,6 +87,10 @@ impl Engine {
             let _ = queue.push(command.clone());
         }
         self.held.retain(|held| Arc::strong_count(held) > 1);
+    }
+
+    pub fn use_mic(&self, name: Option<String>) {
+        self.backend.use_mic(name);
     }
 
     pub fn set_volume(&mut self, output: Output, volume: f32) {
