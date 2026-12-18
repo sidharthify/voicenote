@@ -4,6 +4,7 @@ pub mod clip;
 pub mod mixer;
 #[cfg(target_os = "linux")]
 mod pipewire;
+pub mod replay;
 
 use std::sync::Arc;
 
@@ -65,6 +66,7 @@ pub struct Engine {
     queues: [Producer<Command>; 2],
     held: Vec<Arc<[f32]>>,
     backend: pipewire::Backend,
+    replay: Arc<replay::Replay>,
 }
 
 impl Engine {
@@ -74,10 +76,12 @@ impl Engine {
         let (to_mic, to_mic_rx) = RingBuffer::new(QUEUE);
         let (monitor, monitor_rx) = RingBuffer::new(QUEUE);
         let (mics, mics_rx) = unbounded();
+        let replay = Arc::new(replay::Replay::new());
         let engine = Self {
             queues: [to_mic, monitor],
             held: Vec::new(),
-            backend: pipewire::Backend::start(to_mic_rx, monitor_rx, mic, mics)?,
+            backend: pipewire::Backend::start(to_mic_rx, monitor_rx, mic, mics, replay.clone())?,
+            replay,
         };
         Ok((engine, mics_rx))
     }
@@ -94,6 +98,11 @@ impl Engine {
             let _ = queue.push(command.clone());
         }
         self.held.retain(|held| Arc::strong_count(held) > 1);
+    }
+
+    // the last 40 seconds of desktop audio as interleaved stereo.
+    pub fn replay(&self) -> Vec<f32> {
+        self.replay.snapshot()
     }
 
     pub fn use_mic(&self, name: Option<String>) {

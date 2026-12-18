@@ -12,6 +12,7 @@ use crate::desktop::hotkeys::{Binding, Event};
 pub enum Target {
     Pad(u64),
     StopAll,
+    Replay,
 }
 
 // what the next key press goes to while a key is being set.
@@ -34,15 +35,27 @@ impl App {
             };
             Some((binding, Target::Pad(clip.id)))
         });
-        let stop = self.stop_hotkey.clone().map(|trigger| {
-            let binding = Binding {
-                id: format!("stop-all-{trigger}"),
-                description: "Stop all sounds".to_owned(),
-                trigger,
-            };
-            (binding, Target::StopAll)
-        });
-        pads.chain(stop).collect()
+        let fixed = [
+            (
+                &self.stop_hotkey,
+                "stop-all",
+                "Stop all sounds",
+                Target::StopAll,
+            ),
+            (&self.replay_hotkey, "replay", "Save replay", Target::Replay),
+        ];
+        let fixed = fixed
+            .into_iter()
+            .filter_map(|(trigger, id, description, target)| {
+                let trigger = trigger.clone()?;
+                let binding = Binding {
+                    id: format!("{id}-{trigger}"),
+                    description: description.to_owned(),
+                    trigger,
+                };
+                Some((binding, target))
+            });
+        pads.chain(fixed).collect()
     }
 
     pub(super) fn rebind(&mut self) {
@@ -71,6 +84,7 @@ impl App {
             Event::Pressed(id) => match self.target(&id) {
                 Some(Target::Pad(clip)) => self.play(clip),
                 Some(Target::StopAll) => return self.update(Message::StopAll),
+                Some(Target::Replay) => return self.update(Message::SaveReplay),
                 None => {}
             },
             Event::Released(id) => {
@@ -102,6 +116,7 @@ impl App {
                 }
             }
             Target::StopAll => self.stop_hotkey = trigger,
+            Target::Replay => self.replay_hotkey = trigger,
         }
         self.save();
     }

@@ -29,6 +29,20 @@ pub fn top_bar<'a>(mic_volume: f32, monitor_volume: f32, fonts: Fonts) -> Elemen
             fonts
         ),
         space().width(Length::Fill),
+        tooltip(
+            button(labeled(Icon::Replay, "Save replay", Tone::Text, fonts))
+                .padding([8, 14])
+                .style(theme::tonal)
+                .on_press(Message::SaveReplay),
+            container(
+                text("Saves the last 40 seconds of desktop audio as a pad")
+                    .size(SMALL)
+                    .font(fonts.regular),
+            )
+            .padding([4, 8])
+            .style(theme::surface),
+            tooltip::Position::Bottom,
+        ),
         button(labeled(Icon::Stop, "Stop all", Tone::Text, fonts))
             .padding([8, 14])
             .style(theme::tonal)

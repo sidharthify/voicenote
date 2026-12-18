@@ -45,6 +45,7 @@ pub enum Icon {
     Mic,
     Volume,
     Close,
+    Replay,
 }
 
 fn icon<'a>(icon: Icon, size: f32, tone: Tone) -> Element<'a, Message> {
@@ -56,6 +57,7 @@ fn icon<'a>(icon: Icon, size: f32, tone: Tone) -> Element<'a, Message> {
         Icon::Mic => include_bytes!("../../assets/icons/mic.svg"),
         Icon::Volume => include_bytes!("../../assets/icons/volume-2.svg"),
         Icon::Close => include_bytes!("../../assets/icons/x.svg"),
+        Icon::Replay => include_bytes!("../../assets/icons/rotate-ccw.svg"),
     };
     svg(svg::Handle::from_memory(bytes))
         .width(size)

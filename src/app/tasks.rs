@@ -10,7 +10,7 @@ use iced::{Task, font};
 use super::{AUDIO, Audio, Message};
 use crate::board::Clip;
 use crate::desktop::tray;
-use crate::engine::clip;
+use crate::engine::clip::{self, CHANNELS, RATE};
 use crate::engine::{Engine, Output};
 use crate::ui::theme::DEFAULT_FAMILY;
 
@@ -135,4 +135,31 @@ pub(super) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Sen
         let _ = sender.send(work());
     });
     receiver.await.expect("worker thread panicked")
+}
+
+// replays are numbered so each one gets its own pad name from its file.
+pub(super) fn save_replay(samples: &[f32]) -> Result<PathBuf> {
+    if samples.is_empty() {
+        anyhow::bail!("nothing has played since voicenote started");
+    }
+    let dir = dirs::data_dir()
+        .unwrap_or_default()
+        .join("voicenote/replays");
+    fs::create_dir_all(&dir)?;
+    let path = (1..)
+        .map(|number| dir.join(format!("Replay {number}.wav")))
+        .find(|path| !path.exists())
+        .context("no free replay name")?;
+    let spec = hound::WavSpec {
+        channels: CHANNELS as u16,
+        sample_rate: RATE,
+        bits_per_sample: 32,
+        sample_format: hound::SampleFormat::Float,
+    };
+    let mut writer = hound::WavWriter::create(&path, spec)?;
+    for &sample in samples {
+        writer.write_sample(sample)?;
+    }
+    writer.finalize()?;
+    Ok(path)
 }

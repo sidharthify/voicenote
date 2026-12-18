@@ -4,6 +4,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 use std::mem;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::sync::mpsc;
 use std::thread::{self, JoinHandle};
 
@@ -24,6 +25,7 @@ use rtrb::Consumer;
 
 use super::clip::{CHANNELS, RATE};
 use super::mixer::Mixer;
+use super::replay::Replay;
 use super::{Command, Mics, Source};
 
 const NAME: &str = "voicenote";
@@ -49,14 +51,21 @@ impl Backend {
         monitor: Consumer<Command>,
         mic: Option<String>,
         mics: UnboundedSender<Mics>,
+        replay: Arc<Replay>,
     ) -> Result<Self> {
         let (ready, ready_rx) = mpsc::channel();
         let (control, control_rx) = pw::channel::channel();
         let thread = thread::Builder::new()
             .name("pipewire".into())
             .spawn(move || {
-                if let Err(error) = run(to_mic, monitor, Graph::new(mic, mics), control_rx, &ready)
-                {
+                if let Err(error) = run(
+                    to_mic,
+                    monitor,
+                    replay,
+                    Graph::new(mic, mics),
+                    control_rx,
+                    &ready,
+                ) {
                     let _ = ready.send(Err(error));
                 }
             })?;
@@ -86,6 +95,7 @@ impl Drop for Backend {
 fn run(
     to_mic: Consumer<Command>,
     monitor: Consumer<Command>,
+    replay: Arc<Replay>,
     graph: Graph,
     control: pw::channel::Receiver<Control>,
     ready: &mpsc::Sender<Result<()>>,
@@ -134,6 +144,9 @@ fn run(
 
     let _to_mic = stream(&core, TO_MIC, false, to_mic)?;
     let _monitor = stream(&core, "voicenote-monitor", true, monitor)?;
+    let _replay = capture(&core, "voicenote-replay", move |samples| {
+        replay.write(samples)
+    })?;
 
     let _control = control.attach(main_loop.loop_(), {
         let main_loop = main_loop.clone();
@@ -404,6 +417,18 @@ fn stream<'c>(
         .process(process)
         .register()?;
 
+    let format = format()?;
+    let mut params = [spa::pod::Pod::from_bytes(&format).context("bad format pod")?];
+    let mut flags = StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+    if autoconnect {
+        flags |= StreamFlags::AUTOCONNECT;
+    }
+    stream.connect(spa::utils::Direction::Output, None, flags, &mut params)?;
+    Ok((stream, listener))
+}
+
+// every stream speaks the graph's rate in stereo f32, so nothing converts.
+fn format() -> Result<Vec<u8>> {
     let mut info = spa::param::audio::AudioInfoRaw::new();
     info.set_format(spa::param::audio::AudioFormat::F32LE);
     info.set_rate(RATE);
@@ -422,14 +447,60 @@ fn stream<'c>(
     )?
     .0
     .into_inner();
-    let mut params = [spa::pod::Pod::from_bytes(&format).context("bad format pod")?];
+    Ok(format)
+}
 
-    let mut flags = StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
-    if autoconnect {
-        flags |= StreamFlags::AUTOCONNECT;
-    }
-    stream.connect(spa::utils::Direction::Output, None, flags, &mut params)?;
+struct CaptureState<F> {
+    sink: F,
+    scratch: Vec<f32>,
+}
+
+// records what plays on the default output, which is the desktop audio the
+// replay keeps. the mic never goes through here.
+fn capture<'c, F: FnMut(&[f32]) + 'static>(
+    core: &'c CoreRc,
+    name: &str,
+    sink: F,
+) -> Result<(StreamBox<'c>, StreamListener<CaptureState<F>>)> {
+    let props = properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Capture",
+        *pw::keys::NODE_NAME => name,
+        *pw::keys::APP_NAME => NAME,
+        "stream.capture.sink" => "true",
+    };
+    let stream = StreamBox::new(core, name, props)?;
+    let state = CaptureState {
+        sink,
+        scratch: vec![0.0; MAX_FRAMES * CHANNELS],
+    };
+    let listener = stream
+        .add_local_listener_with_user_data(state)
+        .process(capture_process)
+        .register()?;
+    let format = format()?;
+    let mut params = [spa::pod::Pod::from_bytes(&format).context("bad format pod")?];
+    let flags = StreamFlags::AUTOCONNECT | StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+    stream.connect(spa::utils::Direction::Input, None, flags, &mut params)?;
     Ok((stream, listener))
+}
+
+// runs on the realtime thread like process below.
+fn capture_process<F: FnMut(&[f32])>(stream: &pw::stream::Stream, state: &mut CaptureState<F>) {
+    let Some(mut buffer) = stream.dequeue_buffer() else {
+        return;
+    };
+    let data = &mut buffer.datas_mut()[0];
+    let size = data.chunk().size() as usize;
+    let Some(bytes) = data.data() else {
+        return;
+    };
+    let (frames, _) = bytes[..size.min(bytes.len())].as_chunks::<4>();
+    let samples = &mut state.scratch[..frames.len().min(MAX_FRAMES * CHANNELS)];
+    for (sample, bytes) in samples.iter_mut().zip(frames) {
+        *sample = f32::from_le_bytes(*bytes);
+    }
+    (state.sink)(samples);
 }
 
 // runs on the realtime thread. see the mixer for what that rules out.

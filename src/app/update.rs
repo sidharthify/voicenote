@@ -6,7 +6,7 @@ use std::time::Instant;
 use iced::widget::operation;
 use iced::{Task, font, window};
 
-use super::tasks::{load, off_thread, pick, pick_font, start_engine, start_tray};
+use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
 use super::{Audio, Capture, Message, Notice, UNDO_TIME, seconds, window_settings};
 use crate::board::config::{self, Config};
 use crate::desktop::{about, tray};
@@ -88,6 +88,19 @@ impl super::App {
             Message::StopAll => {
                 self.playing.clear();
                 self.send(Command::StopAll);
+            }
+            Message::SaveReplay => {
+                let Ok(engine) = &self.engine else {
+                    return Task::none();
+                };
+                let samples = engine.replay();
+                let save =
+                    off_thread(move || save_replay(&samples).map_err(|error| format!("{error:#}")));
+                return Task::perform(save, Message::ReplaySaved);
+            }
+            Message::ReplaySaved(Ok(path)) => return self.add(vec![path]),
+            Message::ReplaySaved(Err(error)) => {
+                self.notice = Some(Notice::plain(format!("Couldn't save the replay. {error}")));
             }
             Message::SetVolume(output, volume) => {
                 match output {
@@ -376,6 +389,7 @@ impl super::App {
             font: self.font.0.clone(),
             tray: self.keep_in_tray,
             stop_hotkey: self.stop_hotkey.clone(),
+            replay_hotkey: self.replay_hotkey.clone(),
             talk_key: self.talk_key.clone(),
             talk_token: self.talk_token.clone(),
             clips: self.board.clips.clone(),

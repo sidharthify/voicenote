@@ -20,6 +20,8 @@ pub struct Settings<'a> {
     pub author_link: &'a str,
     pub stop_hotkey: Option<String>,
     pub capturing_stop: bool,
+    pub replay_hotkey: Option<String>,
+    pub capturing_replay: bool,
     pub talk_key: Option<String>,
     pub capturing_talk: bool,
     pub talk_error: Option<&'a str>,
@@ -123,6 +125,16 @@ impl<'a> Settings<'a> {
                 self.capturing_stop,
                 Message::CaptureHotkey(Target::StopAll),
                 Message::ClearHotkey(Target::StopAll),
+                fonts,
+            ),
+        ))
+        .push(field(
+            "Replay key",
+            hotkey_row(
+                self.replay_hotkey,
+                self.capturing_replay,
+                Message::CaptureHotkey(Target::Replay),
+                Message::ClearHotkey(Target::Replay),
                 fonts,
             ),
         ))

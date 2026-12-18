@@ -19,6 +19,7 @@ pub struct Config {
     pub mic: Option<String>,
     pub tray: bool,
     pub stop_hotkey: Option<Trigger>,
+    pub replay_hotkey: Option<Trigger>,
     pub talk_key: Option<TalkKey>,
     pub talk_token: Option<String>,
     #[serde(rename = "clip")]
@@ -36,6 +37,7 @@ impl Default for Config {
             mic: None,
             tray: true,
             stop_hotkey: None,
+            replay_hotkey: None,
             talk_key: None,
             talk_token: None,
             clips: Vec::new(),
