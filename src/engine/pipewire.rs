@@ -24,9 +24,10 @@ use pw::types::ObjectType;
 use rtrb::{Consumer, RingBuffer};
 
 use super::clip::{CHANNELS, RATE};
-use super::effects::{Effect, Processor};
+use super::effects::Effect;
 use super::mixer::Mixer;
 use super::replay::Replay;
+use super::voice::MicIn;
 use super::{Command, Mics, Source};
 
 const NAME: &str = "voicenote";
@@ -154,12 +155,7 @@ fn run(
         .register();
 
     let (mut mic_in, mic_out) = RingBuffer::new(MIC_QUEUE);
-    let voice = MicIn {
-        input: mic_out,
-        effects,
-        processor: Processor::new(),
-        scratch: vec![0.0; MAX_FRAMES * CHANNELS],
-    };
+    let voice = MicIn::new(mic_out, effects, MAX_FRAMES * CHANNELS);
     let _to_mic = stream(&core, TO_MIC, false, to_mic, Some(voice))?;
     let _monitor = stream(&core, "voicenote-monitor", true, monitor, None)?;
     let _replay = capture(&core, "voicenote-replay", true, move |samples| {
@@ -432,40 +428,6 @@ struct StreamState {
     commands: Consumer<Command>,
     scratch: Vec<f32>,
     voice: Option<MicIn>,
-}
-
-// the mic's samples while an effect is on, and the effect to put on them.
-struct MicIn {
-    input: Consumer<f32>,
-    effects: Consumer<Effect>,
-    processor: Processor,
-    scratch: Vec<f32>,
-}
-
-impl MicIn {
-    // runs on the realtime thread like the mixer. when capture runs ahead of
-    // playback the oldest samples are dropped, so the delay stays at about
-    // one block.
-    fn mix_into(&mut self, out: &mut [f32]) {
-        while let Ok(effect) = self.effects.pop() {
-            self.processor.set(effect);
-        }
-        let extra = self.input.slots().saturating_sub(out.len() * 2);
-        if let Ok(chunk) = self.input.read_chunk(extra) {
-            chunk.commit_all();
-        }
-        if !self.processor.is_on() {
-            return;
-        }
-        let voice = &mut self.scratch[..out.len()];
-        for sample in voice.iter_mut() {
-            *sample = self.input.pop().unwrap_or(0.0);
-        }
-        self.processor.process(voice);
-        for (out, sample) in out.iter_mut().zip(voice.iter()) {
-            *out = (*out + sample).clamp(-1.0, 1.0);
-        }
-    }
 }
 
 fn stream<'c>(

@@ -1,12 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod clip;
+#[cfg(any(windows, test))]
+mod convert;
 pub mod edit;
 pub mod effects;
 pub mod mixer;
 #[cfg(target_os = "linux")]
 mod pipewire;
 pub mod replay;
+mod voice;
 
 use std::sync::Arc;
 
