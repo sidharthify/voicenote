@@ -4,6 +4,10 @@
 
 <h1 align="center">voicenote</h1>
 
+<p align="center">
+  <img src="docs/screenshot.png" alt="The voicenote window">
+</p>
+
 A soundboard for Linux. It plays sound clips into a virtual microphone, so people in Discord, games or calls hear them, and you hear them too.
 
 voicenote is a work in progress. Everything below works today, but there's no tagged release yet and things will change.
