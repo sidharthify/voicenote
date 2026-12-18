@@ -117,7 +117,7 @@ fn run(
     let context = pw::context::ContextRc::new(&main_loop, None)?;
     let core = context
         .connect_rc(None)
-        .context("can't connect to pipewire")?;
+        .context("Can't connect to PipeWire")?;
 
     let _virtual_mic: Node = core.create_object(
         "adapter",

@@ -10,6 +10,8 @@ pub mod mixer;
 mod pipewire;
 pub mod replay;
 mod voice;
+#[cfg(windows)]
+mod wasapi;
 
 use std::sync::Arc;
 
@@ -17,6 +19,11 @@ use anyhow::Result;
 use futures_channel::mpsc::{UnboundedReceiver, unbounded};
 use rtrb::{Producer, RingBuffer};
 use serde::{Deserialize, Serialize};
+
+#[cfg(target_os = "linux")]
+use pipewire::Backend;
+#[cfg(windows)]
+use wasapi::Backend;
 
 const QUEUE: usize = 256;
 
@@ -106,7 +113,7 @@ pub enum Output {
 pub struct Engine {
     queues: [Producer<Command>; 2],
     held: Vec<Arc<[f32]>>,
-    backend: pipewire::Backend,
+    backend: Backend,
     replay: Arc<replay::Replay>,
     effects: Producer<effects::Effect>,
 }
@@ -120,8 +127,7 @@ impl Engine {
         let (mics, mics_rx) = unbounded();
         let replay = Arc::new(replay::Replay::new());
         let (effects, effects_rx) = RingBuffer::new(8);
-        let backend =
-            pipewire::Backend::start(to_mic_rx, monitor_rx, mic, mics, replay.clone(), effects_rx)?;
+        let backend = Backend::start(to_mic_rx, monitor_rx, mic, mics, replay.clone(), effects_rx)?;
         let engine = Self {
             queues: [to_mic, monitor],
             held: Vec::new(),

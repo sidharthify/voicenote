@@ -396,7 +396,7 @@ impl App {
             fonts,
         ));
         if let Err(error) = &self.engine {
-            let text = format!("Can't reach PipeWire, so sounds won't play. {error}");
+            let text = format!("Sounds won't play. {error}");
             layout = layout.push(ui::banner(
                 text,
                 Some(("Retry", Message::Retry)),
