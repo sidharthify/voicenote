@@ -40,6 +40,7 @@ impl super::App {
                 }
             }
             Message::FetchLink => {
+                let dir = self.audio_dir("downloads");
                 let Some(link) = &mut self.link else {
                     return Task::none();
                 };
@@ -48,9 +49,6 @@ impl super::App {
                 }
                 link.progress = Some(0.0);
                 link.error = None;
-                let dir = dirs::data_dir()
-                    .unwrap_or_default()
-                    .join("voicenote/downloads");
                 return Task::run(
                     download::start(link.url.trim().to_owned(), dir),
                     Message::Download,
@@ -162,8 +160,10 @@ impl super::App {
                     return Task::none();
                 };
                 let samples = engine.replay();
-                let save =
-                    off_thread(move || save_replay(&samples).map_err(|error| format!("{error:#}")));
+                let dir = self.audio_dir("replays");
+                let save = off_thread(move || {
+                    save_replay(&samples, &dir).map_err(|error| format!("{error:#}"))
+                });
                 return Task::perform(save, Message::ReplaySaved);
             }
             Message::ReplaySaved(Ok(path)) => return self.add(vec![path]),
@@ -186,6 +186,20 @@ impl super::App {
                 }
                 self.mic = Some(name);
                 self.save();
+            }
+            Message::PickAudioFolder => {
+                let pick = rfd::AsyncFileDialog::new()
+                    .set_title("Folder for saved audio")
+                    .pick_folder();
+                return Task::perform(pick, |folder| {
+                    Message::AudioFolder(folder.map(|folder| folder.path().to_owned()))
+                });
+            }
+            Message::AudioFolder(folder) => {
+                if folder.is_some() {
+                    self.audio_folder = folder;
+                    self.save();
+                }
             }
             Message::SetEffect(effect) => {
                 if let Ok(engine) = &mut self.engine {
@@ -505,6 +519,7 @@ impl super::App {
             mic_volume: self.mic_volume,
             mic: self.mic.clone(),
             effect: self.effect,
+            audio_folder: self.audio_folder.clone(),
             monitor_volume: self.monitor_volume,
             window: [self.window.width, self.window.height],
             theme: self.theme.to_string(),

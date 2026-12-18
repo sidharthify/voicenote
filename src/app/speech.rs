@@ -3,11 +3,11 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::Result;
 use iced::Task;
 use iced::widget::operation;
 
-use super::tasks::off_thread;
+use super::tasks::{free_path, off_thread};
 use super::{App, Message, Playing, seconds};
 use crate::engine::clip;
 use crate::engine::{Command, Mode, Span};
@@ -67,6 +67,7 @@ impl App {
     // saying a line plays it straight into the mic. saving keeps it as a pad
     // named after what it says.
     pub(super) fn speak(&mut self, save: bool) -> Task<Message> {
+        let dir = self.audio_dir("speech");
         let Some(state) = &mut self.speech else {
             return Task::none();
         };
@@ -77,7 +78,11 @@ impl App {
         state.busy = Some(Busy::Speaking);
         state.error = None;
         let work = move || {
-            let spoken = if save { saved(&text) } else { ready(&text) };
+            let spoken = if save {
+                saved(&text, &dir)
+            } else {
+                ready(&text)
+            };
             spoken.map_err(|error| format!("{error:#}"))
         };
         Task::perform(off_thread(work), Message::Spoken)
@@ -117,22 +122,13 @@ fn ready(text: &str) -> Result<Spoken> {
     Ok(Spoken::Ready(samples, gain))
 }
 
-fn saved(text: &str) -> Result<Spoken> {
-    let dir = dirs::data_dir()
-        .unwrap_or_default()
-        .join("voicenote/speech");
+fn saved(text: &str, dir: &Path) -> Result<Spoken> {
     let name: String = text
         .chars()
         .filter(|character| !matches!(character, '/' | '\\' | '\0'))
         .take(40)
         .collect();
-    let path = (1..)
-        .map(|number| match number {
-            1 => dir.join(format!("{name}.wav")),
-            _ => dir.join(format!("{name} {number}.wav")),
-        })
-        .find(|path: &PathBuf| !Path::exists(path))
-        .context("no free name for the line")?;
+    let path = free_path(dir, &name)?;
     speech::speak(text, &path)?;
     Ok(Spoken::Saved(path))
 }

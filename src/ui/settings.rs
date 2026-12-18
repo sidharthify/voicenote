@@ -26,6 +26,7 @@ pub struct Settings<'a> {
     pub capturing_talk: bool,
     pub talk_error: Option<&'a str>,
     pub hotkey_error: Option<&'a str>,
+    pub audio_folder: String,
     pub fonts: Fonts,
 }
 
@@ -164,6 +165,23 @@ impl<'a> Settings<'a> {
             .font(fonts.regular)
             .style(theme::text(Tone::Muted)),
         )
+        .push(field(
+            "Saved audio",
+            row![
+                text(self.audio_folder)
+                    .size(BODY)
+                    .font(fonts.regular)
+                    .width(Length::Fill),
+                button(text("Change").size(BODY).font(fonts.medium))
+                    .padding([4, 10])
+                    .style(theme::tonal)
+                    .on_press(Message::PickAudioFolder),
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
+            .into(),
+        ))
+        .push(muted("Downloads, replays, saved speech and edits go here."))
         .push(rule::horizontal(1))
         .push(about)
         .spacing(20)

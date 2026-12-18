@@ -140,29 +140,39 @@ pub(super) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Sen
     receiver.await.expect("worker thread panicked")
 }
 
-// replays are numbered so each one gets its own pad name from its file.
-pub(super) fn save_replay(samples: &[f32]) -> Result<PathBuf> {
+pub(super) fn save_replay(samples: &[f32], dir: &Path) -> Result<PathBuf> {
     if samples.is_empty() {
         anyhow::bail!("nothing has played since voicenote started");
     }
-    let dir = dirs::data_dir()
-        .unwrap_or_default()
-        .join("voicenote/replays");
-    fs::create_dir_all(&dir)?;
-    let path = (1..)
-        .map(|number| dir.join(format!("Replay {number}.wav")))
+    let path = free_path(dir, "Replay")?;
+    write_wav(&path, samples)?;
+    Ok(path)
+}
+
+// new audio is named after what it is, with a number when that name is taken,
+// so each file gives its pad a readable name and nothing gets overwritten.
+pub(super) fn free_path(dir: &Path, stem: &str) -> Result<PathBuf> {
+    fs::create_dir_all(dir)?;
+    (1..)
+        .map(|number| match number {
+            1 => dir.join(format!("{stem}.wav")),
+            _ => dir.join(format!("{stem} {number}.wav")),
+        })
         .find(|path| !path.exists())
-        .context("no free replay name")?;
+        .context("no free file name")
+}
+
+pub(super) fn write_wav(path: &Path, samples: &[f32]) -> Result<()> {
     let spec = hound::WavSpec {
         channels: CHANNELS as u16,
         sample_rate: RATE,
         bits_per_sample: 32,
         sample_format: hound::SampleFormat::Float,
     };
-    let mut writer = hound::WavWriter::create(&path, spec)?;
+    let mut writer = hound::WavWriter::create(path, spec)?;
     for &sample in samples {
         writer.write_sample(sample)?;
     }
     writer.finalize()?;
-    Ok(path)
+    Ok(())
 }

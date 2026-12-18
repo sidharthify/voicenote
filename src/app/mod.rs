@@ -148,6 +148,8 @@ pub enum Message {
     Mics(Mics),
     SetMic(String),
     SetEffect(Effect),
+    PickAudioFolder,
+    AudioFolder(Option<PathBuf>),
     ToggleSettings,
     Contributors(Result<Vec<String>, String>),
     AuthorLink(String),
@@ -235,6 +237,7 @@ pub struct App {
     mic: Option<String>,
     mics: Mics,
     effect: Effect,
+    audio_folder: Option<PathBuf>,
     mic_volume: f32,
     monitor_volume: f32,
     theme: Choice,
@@ -325,6 +328,7 @@ impl App {
             mic: config.mic,
             mics: Mics::default(),
             effect: config.effect,
+            audio_folder: config.audio_folder,
             mic_volume: config.mic_volume,
             monitor_volume: config.monitor_volume,
             theme: Choice::from_name(&config.theme),
@@ -435,6 +439,7 @@ impl App {
                 capturing_talk: self.capturing == Some(Capture::Talk),
                 talk_error: self.talk_error.as_deref(),
                 hotkey_error: self.hotkey_error.as_deref(),
+                audio_folder: self.audio_root().display().to_string(),
                 fonts,
             }
             .view()
@@ -532,6 +537,18 @@ impl App {
             0.0
         };
         self.window.width - panel
+    }
+
+    // downloads, replays, speech and edits each get a folder inside the one the
+    // user picked, or the data dir when they haven't.
+    fn audio_root(&self) -> PathBuf {
+        self.audio_folder
+            .clone()
+            .unwrap_or_else(|| dirs::data_dir().unwrap_or_default().join("voicenote"))
+    }
+
+    fn audio_dir(&self, kind: &str) -> PathBuf {
+        self.audio_root().join(kind)
     }
 
     // the full length of a loaded clip, before any trim.
