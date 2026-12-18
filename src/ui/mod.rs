@@ -13,7 +13,7 @@ mod menu;
 mod settings;
 pub mod theme;
 
-pub use bar::{MicChoice, banner, status_bar, top_bar};
+pub use bar::{banner, status_bar, top_bar};
 pub use board::{Pad, Status, board, columns, empty, menu_position, pad_center};
 pub use menu::menu;
 pub use settings::Settings;

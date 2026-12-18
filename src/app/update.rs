@@ -109,11 +109,11 @@ impl super::App {
                 }
             }
             Message::Mics(mics) => self.mics = mics,
-            Message::SetMic(choice) => {
+            Message::SetMic(name) => {
                 if let Ok(engine) = &self.engine {
-                    engine.use_mic(choice.name.clone());
+                    engine.use_mic(Some(name.clone()));
                 }
-                self.mic = choice.name;
+                self.mic = Some(name);
                 self.save();
             }
             Message::ToggleSettings => {

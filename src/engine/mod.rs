@@ -42,6 +42,12 @@ pub struct Source {
     pub description: String,
 }
 
+impl std::fmt::Display for Source {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        f.write_str(&self.description)
+    }
+}
+
 // every input the user could pick, plus the node name of the system default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Mics {

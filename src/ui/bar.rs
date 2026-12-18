@@ -1,7 +1,5 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::fmt;
-
 use iced::widget::{button, column, container, pick_list, row, rule, slider, space, text, tooltip};
 use iced::{Alignment, Element, Length};
 
@@ -125,41 +123,11 @@ pub fn banner<'a>(
     .into()
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct MicChoice {
-    pub name: Option<String>,
-    label: String,
-}
-
-impl fmt::Display for MicChoice {
-    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        f.write_str(&self.label)
-    }
-}
-
-// the first choice follows whatever input the system uses, and says which one
-// that is right now, so nobody has to guess what voicenote picked up.
-fn mic_choices(mics: &Mics) -> Vec<MicChoice> {
-    let default = mics
-        .default
-        .as_deref()
-        .and_then(|name| mics.sources.iter().find(|source| source.name == name));
-    let system = MicChoice {
-        name: None,
-        label: match default {
-            Some(source) => format!("System default ({})", source.description),
-            None => "System default".to_owned(),
-        },
-    };
-    std::iter::once(system)
-        .chain(mics.sources.iter().map(|source| MicChoice {
-            name: Some(source.name.clone()),
-            label: source.description.clone(),
-        }))
-        .collect()
-}
-
-pub fn status_bar<'a>(mics: &Mics, chosen: Option<&str>, fonts: Fonts) -> Element<'a, Message> {
+pub fn status_bar<'a>(
+    mics: &'a Mics,
+    chosen: Option<&'a str>,
+    fonts: Fonts,
+) -> Element<'a, Message> {
     let mic: Element<'a, Message> = if mics.sources.is_empty() {
         text("No mic detected, so only your sounds go out")
             .size(SMALL)
@@ -167,18 +135,19 @@ pub fn status_bar<'a>(mics: &Mics, chosen: Option<&str>, fonts: Fonts) -> Elemen
             .style(theme::text(Tone::Muted))
             .into()
     } else {
-        let choices = mic_choices(mics);
-        let selected = choices
-            .iter()
-            .find(|choice| choice.name.as_deref() == chosen)
-            .unwrap_or(&choices[0])
-            .clone();
-        pick_list(choices, Some(selected), Message::SetMic)
-            .font(fonts.regular)
-            .text_size(SMALL)
-            .padding([3, 8])
-            .style(theme::pick)
-            .into()
+        let linked = chosen
+            .into_iter()
+            .chain(mics.default.as_deref())
+            .find_map(|name| mics.sources.iter().find(|source| source.name == name));
+        pick_list(mics.sources.as_slice(), linked, |source| {
+            Message::SetMic(source.name)
+        })
+        .placeholder("Pick a mic")
+        .font(fonts.regular)
+        .text_size(SMALL)
+        .padding([3, 8])
+        .style(theme::pick)
+        .into()
     };
     column![
         rule::horizontal(1),

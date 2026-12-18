@@ -17,7 +17,7 @@ use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
 use crate::engine::{Engine, Mics, Mode, Output};
 use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
-use crate::ui::{self, MicChoice, Status};
+use crate::ui::{self, Status};
 
 mod keys;
 mod tasks;
@@ -99,7 +99,7 @@ pub enum Message {
     StopAll,
     SetVolume(Output, f32),
     Mics(Mics),
-    SetMic(MicChoice),
+    SetMic(String),
     ToggleSettings,
     Contributors(Result<Vec<String>, String>),
     AuthorLink(String),
