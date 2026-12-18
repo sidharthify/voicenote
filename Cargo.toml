@@ -13,6 +13,7 @@ ebur128 = "0.1"
 fontdb = "0.23"
 futures-channel = "0.3"
 iced = { version = "0.14", features = ["svg"] }
+ksni = { version = "0.3", default-features = false, features = ["async-io", "blocking"] }
 open = "5"
 pipewire = { version = "0.10", features = ["v0_3_49"] }
 rfd = "0.18"

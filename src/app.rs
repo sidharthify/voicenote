@@ -19,7 +19,7 @@ use crate::config::{self, Config};
 use crate::engine::{Command, Engine, Mics, Mode, Output};
 use crate::theme::{Choice, DEFAULT_FAMILY, FONT_FILES, FontChoice, Fonts};
 use crate::ui::{self, MicChoice, Status};
-use crate::{about, clip};
+use crate::{about, clip, tray};
 
 const AUDIO: &[&str] = &[
     "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "caf", "mka", "webm",
@@ -46,6 +46,8 @@ pub fn run() -> iced::Result {
     app.run()
 }
 
+// the app runs as a daemon so the window can close while the tray keeps it
+// going. wayland can't hide a window, so it's closed and opened again.
 fn window_settings(size: Size) -> window::Settings {
     window::Settings {
         size,
@@ -111,6 +113,8 @@ pub enum Message {
     Key(keyboard::Event),
     Resized(Size),
     Frame,
+    Tray(tray::Action),
+    SetTray(bool),
     CloseRequested(window::Id),
     Quit,
 }
@@ -155,6 +159,9 @@ pub struct App {
     author_link: String,
     about_requested: bool,
     window: Size,
+    window_id: Option<window::Id>,
+    tray: Option<tray::Running>,
+    keep_in_tray: bool,
     selected: Option<u64>,
     hovered: Option<u64>,
     menu: Option<(u64, Point)>,
@@ -170,11 +177,17 @@ impl App {
         let board = Board::new(config.clips);
         let font = FontChoice(config.font);
         let window = Size::new(config.window[0], config.window[1]);
-        let (_, open) = window::open(window_settings(window));
+        let (window_id, open) = window::open(window_settings(window));
+        let (tray, tray_actions) = if config.tray {
+            start_tray()
+        } else {
+            (None, Task::none())
+        };
         let (engine, mics) =
             start_engine(config.mic_volume, config.monitor_volume, config.mic.clone());
         let tasks = Task::batch(board.clips.iter().map(load).chain([
             open.discard(),
+            tray_actions,
             mics,
             iced::system::theme().map(Message::SystemTheme),
             Task::perform(off_thread(families), Message::Families),
@@ -201,6 +214,9 @@ impl App {
             author_link: about::profile(about::AUTHOR),
             about_requested: false,
             window,
+            window_id: Some(window_id),
+            tray,
+            keep_in_tray: config.tray,
             selected: None,
             hovered: None,
             menu: None,
@@ -414,7 +430,36 @@ impl App {
                     self.playing.remove(&id);
                 }
             }
-            Message::CloseRequested(_) => return self.update(Message::Quit),
+            Message::Tray(tray::Action::Show) => {
+                if let Some(id) = self.window_id {
+                    return window::gain_focus(id);
+                }
+                let (id, open) = window::open(window_settings(self.window));
+                self.window_id = Some(id);
+                return open.discard();
+            }
+            Message::Tray(tray::Action::StopAll) => return self.update(Message::StopAll),
+            Message::Tray(tray::Action::Quit) => return self.update(Message::Quit),
+            Message::SetTray(on) => {
+                self.keep_in_tray = on;
+                let mut actions = Task::none();
+                if on && self.tray.is_none() {
+                    (self.tray, actions) = start_tray();
+                } else if !on {
+                    self.tray = None;
+                }
+                self.save();
+                return actions;
+            }
+            Message::CloseRequested(id) => {
+                if self.tray.is_none() {
+                    return self.update(Message::Quit);
+                }
+                self.save();
+                self.window_id = None;
+                self.menu = None;
+                return window::close(id);
+            }
             Message::Quit => {
                 self.save();
                 return iced::exit();
@@ -448,6 +493,8 @@ impl App {
                 font: &self.font,
                 families: &self.families,
                 font_note: self.font_note.as_deref(),
+                keep_in_tray: self.keep_in_tray,
+                tray_missing: self.keep_in_tray && self.tray.is_none(),
                 contributors: self.contributors.as_ref(),
                 author_link: &self.author_link,
                 fonts,
@@ -671,6 +718,7 @@ impl App {
             window: [self.window.width, self.window.height],
             theme: self.theme.to_string(),
             font: self.font.0.clone(),
+            tray: self.keep_in_tray,
             clips: self.board.clips.clone(),
         };
         if let Err(error) = config::save(&self.config_path, &config) {
@@ -681,6 +729,13 @@ impl App {
 
 fn seconds(samples: &[f32]) -> f32 {
     samples.len() as f32 / (CHANNELS as f32 * RATE as f32)
+}
+
+fn start_tray() -> (Option<tray::Running>, Task<Message>) {
+    match tray::start() {
+        Ok((running, actions)) => (Some(running), Task::run(actions, Message::Tray)),
+        Err(_) => (None, Task::none()),
+    }
 }
 
 fn start_engine(

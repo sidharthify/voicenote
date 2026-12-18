@@ -7,4 +7,5 @@ pub mod clip;
 pub mod config;
 pub mod engine;
 mod theme;
+mod tray;
 mod ui;

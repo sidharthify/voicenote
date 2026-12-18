@@ -17,6 +17,7 @@ pub struct Config {
     pub theme: String,
     pub font: Option<String>,
     pub mic: Option<String>,
+    pub tray: bool,
     #[serde(rename = "clip")]
     pub clips: Vec<Clip>,
 }
@@ -30,6 +31,7 @@ impl Default for Config {
             theme: "Follow system".to_owned(),
             font: None,
             mic: None,
+            tray: true,
             clips: Vec::new(),
         }
     }

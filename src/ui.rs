@@ -3,7 +3,7 @@
 use iced::widget::text::{Rich, Span};
 use iced::widget::{
     Column, Row, button, column, container, mouse_area, pick_list, rich_text, row, rule,
-    scrollable, slider, space, span, stack, svg, text, text_input, tooltip,
+    scrollable, slider, space, span, stack, svg, text, text_input, toggler, tooltip,
 };
 use iced::{Alignment, Element, Length, Point, mouse};
 
@@ -501,6 +501,8 @@ pub struct Settings<'a> {
     pub font: &'a FontChoice,
     pub families: &'a [FontChoice],
     pub font_note: Option<&'a str>,
+    pub keep_in_tray: bool,
+    pub tray_missing: bool,
     pub contributors: Option<&'a Result<Vec<String>, String>>,
     pub author_link: &'a str,
     pub fonts: Fonts,
@@ -582,6 +584,19 @@ impl<'a> Settings<'a> {
             field("Font", font.into()),
         ]
         .extend(self.font_note.map(muted))
+        .push(field(
+            "Tray",
+            toggler(self.keep_in_tray)
+                .label("Keep running in the tray when the window closes")
+                .text_size(BODY)
+                .font(fonts.regular)
+                .on_toggle(Message::SetTray)
+                .into(),
+        ))
+        .extend(
+            self.tray_missing
+                .then(|| muted("No system tray found, so closing the window quits voicenote.")),
+        )
         .push(rule::horizontal(1))
         .push(about)
         .spacing(20)
