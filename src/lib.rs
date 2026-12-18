@@ -7,4 +7,6 @@ pub mod engine;
 mod tools;
 mod ui;
 
+pub use desktop::control::cli;
+
 pub const APP_ID: &str = "io.github.sidharthify.voicenote";

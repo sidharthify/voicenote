@@ -9,6 +9,7 @@ use iced::{Task, font, window};
 use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
 use super::{Audio, Capture, Message, Notice, UNDO_TIME, played, window_settings};
 use crate::board::config::{self, Config};
+use crate::desktop::control::Request;
 use crate::desktop::{about, tray};
 use crate::engine::{Command, Mode, Output};
 use crate::tools::download;
@@ -285,14 +286,22 @@ impl super::App {
                     self.playing.remove(&id);
                 }
             }
-            Message::Tray(tray::Action::Show) => {
-                if let Some(id) = self.window_id {
-                    return window::gain_focus(id);
-                }
-                let (id, open) = window::open(window_settings(self.window));
-                self.window_id = Some(id);
-                return open.discard();
+            Message::Tray(tray::Action::Show) | Message::Control(Request::Show) => {
+                return self.show_window();
             }
+            Message::Control(Request::Play(name)) => {
+                if let Some(id) = self.find(&name) {
+                    self.play(id);
+                }
+            }
+            Message::Control(Request::Stop(name)) => {
+                if let Some(id) = self.find(&name) {
+                    self.playing.remove(&id);
+                    self.send(Command::Stop(id));
+                }
+            }
+            Message::Control(Request::StopAll) => return self.update(Message::StopAll),
+            Message::Control(Request::SaveReplay) => return self.update(Message::SaveReplay),
             Message::Tray(tray::Action::StopAll) => return self.update(Message::StopAll),
             Message::Tray(tray::Action::Quit) => return self.update(Message::Quit),
             Message::SetTray(on) => {
@@ -440,7 +449,37 @@ impl super::App {
         }
     }
 
+    fn show_window(&mut self) -> Task<Message> {
+        if let Some(id) = self.window_id {
+            return window::gain_focus(id);
+        }
+        let (id, open) = window::open(window_settings(self.window));
+        self.window_id = Some(id);
+        open.discard()
+    }
+
+    fn find(&self, name: &str) -> Option<u64> {
+        self.board
+            .clips
+            .iter()
+            .find(|clip| clip.name.eq_ignore_ascii_case(name))
+            .map(|clip| clip.id)
+    }
+
+    // what d-bus and the cli see when they list pads.
+    pub(super) fn publish_names(&self) {
+        if let Ok(mut names) = self.names.lock() {
+            *names = self
+                .board
+                .clips
+                .iter()
+                .map(|clip| clip.name.clone())
+                .collect();
+        }
+    }
+
     pub(super) fn save(&mut self) {
+        self.publish_names();
         let config = Config {
             mic_volume: self.mic_volume,
             mic: self.mic.clone(),

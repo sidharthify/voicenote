@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -11,9 +11,12 @@ use iced::theme::Mode as SystemMode;
 use iced::widget::{Column, mouse_area, opaque, pin, row, space, stack};
 use iced::{Element, Length, Point, Size, Subscription, Task, Theme, event, window};
 
+use futures_channel::mpsc::UnboundedReceiver;
+
 use crate::board::config::{self, Config};
 use crate::board::{Board, Clip, Edge};
 use crate::board::{TalkKey, Trigger};
+use crate::desktop::control::{self, Names, Request, Serve};
 use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
@@ -40,11 +43,32 @@ const UNDO_TIME: Duration = Duration::from_secs(4);
 const COMPACT_WIDTH: f32 = 980.0;
 
 pub fn run() -> iced::Result {
+    let names = Names::default();
+    let control = match control::serve(names.clone()) {
+        Ok(Serve::AlreadyRunning) => {
+            let _ = control::show();
+            return Ok(());
+        }
+        Ok(Serve::Started(connection, requests)) => Some((connection, requests)),
+        Err(_) => None,
+    };
+    // boot is called once, but iced takes it as Fn, so the parts it hands over
+    // sit in a mutex it can take them out of.
+    let control = Mutex::new(control);
     let path = config::path();
     let (config, notice) = config::load(&path);
     let fonts = Fonts::new(&FontChoice(config.font.clone()));
     let mut app = iced::daemon(
-        move || App::new(path.clone(), config.clone(), notice.clone()),
+        move || {
+            let control = control.lock().ok().and_then(|mut control| control.take());
+            App::new(
+                path.clone(),
+                config.clone(),
+                notice.clone(),
+                names.clone(),
+                control,
+            )
+        },
         App::update,
         App::view,
     )
@@ -131,6 +155,7 @@ pub enum Message {
     Resized(Size),
     Frame,
     Tray(tray::Action),
+    Control(Request),
     SetTray(bool),
     Hotkey(global::Event),
     CaptureHotkey(Target),
@@ -214,10 +239,24 @@ pub struct App {
     talk_error: Option<String>,
     talking: bool,
     releasing: bool,
+    names: Names,
+    _control: Option<zbus::blocking::Connection>,
 }
 
 impl App {
-    fn new(config_path: PathBuf, config: Config, notice: Option<String>) -> (Self, Task<Message>) {
+    fn new(
+        config_path: PathBuf,
+        config: Config,
+        notice: Option<String>,
+        names: Names,
+        control: Option<(zbus::blocking::Connection, UnboundedReceiver<Request>)>,
+    ) -> (Self, Task<Message>) {
+        let (control, requests) = match control {
+            Some((connection, requests)) => {
+                (Some(connection), Task::run(requests, Message::Control))
+            }
+            None => (None, Task::none()),
+        };
         let board = Board::new(config.clips);
         let font = FontChoice(config.font);
         let window = Size::new(config.window[0], config.window[1]);
@@ -232,6 +271,7 @@ impl App {
             start_engine(config.mic_volume, config.monitor_volume, config.mic.clone());
         let tasks = Task::batch(board.clips.iter().map(load).chain([
             open.discard(),
+            requests,
             tray_actions,
             mics,
             Task::run(hotkey_events, Message::Hotkey),
@@ -283,8 +323,11 @@ impl App {
             talk_error: None,
             talking: false,
             releasing: false,
+            names,
+            _control: control,
         };
         app.rebind();
+        app.publish_names();
         let talk = app.start_talk();
         (app, Task::batch([tasks, talk]))
     }

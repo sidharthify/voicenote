@@ -4604,6 +4604,7 @@ dependencies = [
  "symphonia",
  "toml",
  "ureq",
+ "zbus 5.19.0",
 ]
 
 [[package]]
