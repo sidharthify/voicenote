@@ -2,8 +2,8 @@
 
 use std::sync::Arc;
 
+use super::clip::RATE;
 use super::{Command, Mode};
-use crate::clip::RATE;
 
 const MAX_VOICES: usize = 32;
 const FADE_FRAMES: usize = RATE as usize / 200;

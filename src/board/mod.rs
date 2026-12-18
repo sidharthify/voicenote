@@ -6,6 +6,8 @@ use serde::{Deserialize, Serialize};
 
 use crate::engine::Mode;
 
+pub mod config;
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Clip {

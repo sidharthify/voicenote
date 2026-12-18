@@ -22,9 +22,9 @@ use pw::stream::{StreamBox, StreamFlags, StreamListener};
 use pw::types::ObjectType;
 use rtrb::Consumer;
 
+use super::clip::{CHANNELS, RATE};
 use super::mixer::Mixer;
 use super::{Command, Mics, Source};
-use crate::clip::{CHANNELS, RATE};
 
 const NAME: &str = "voicenote";
 const TO_MIC: &str = "voicenote-to-mic";

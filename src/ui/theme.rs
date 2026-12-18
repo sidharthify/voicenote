@@ -14,8 +14,8 @@ pub const SURFACE_RADIUS: f32 = 10.0;
 
 pub const DEFAULT_FAMILY: &str = "JetBrains Mono";
 pub const FONT_FILES: [&[u8]; 2] = [
-    include_bytes!("../assets/fonts/JetBrainsMono-Regular.ttf"),
-    include_bytes!("../assets/fonts/JetBrainsMono-Medium.ttf"),
+    include_bytes!("../../assets/fonts/JetBrainsMono-Regular.ttf"),
+    include_bytes!("../../assets/fonts/JetBrainsMono-Medium.ttf"),
 ];
 
 #[derive(Clone, Debug, Default, PartialEq)]

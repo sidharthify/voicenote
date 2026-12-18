@@ -1,0 +1,138 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use anyhow::{Context, Result};
+use iced::futures::channel::oneshot;
+use iced::{Task, font};
+
+use super::{AUDIO, Audio, Message};
+use crate::board::Clip;
+use crate::desktop::tray;
+use crate::engine::clip;
+use crate::engine::{Engine, Output};
+use crate::ui::theme::DEFAULT_FAMILY;
+
+pub(super) fn start_tray() -> (Option<tray::Running>, Task<Message>) {
+    match tray::start() {
+        Ok((running, actions)) => (Some(running), Task::run(actions, Message::Tray)),
+        Err(_) => (None, Task::none()),
+    }
+}
+
+pub(super) fn start_engine(
+    mic_volume: f32,
+    monitor_volume: f32,
+    mic: Option<String>,
+) -> (Result<Engine, String>, Task<Message>) {
+    match Engine::start(mic) {
+        Ok((mut engine, mics)) => {
+            engine.set_volume(Output::Mic, mic_volume);
+            engine.set_volume(Output::Monitor, monitor_volume);
+            (Ok(engine), Task::run(mics, Message::Mics))
+        }
+        Err(error) => (Err(format!("{error:#}")), Task::none()),
+    }
+}
+
+pub(super) fn load(clip: &Clip) -> Task<Message> {
+    let (id, path, gain) = (clip.id, clip.path.clone(), clip.gain);
+    Task::perform(
+        off_thread(move || decode(&path, gain)),
+        move |(audio, gain)| Message::Loaded(id, audio, gain),
+    )
+}
+
+pub(super) fn decode(path: &Path, gain: Option<f32>) -> (Audio, Option<f32>) {
+    match clip::decode(path) {
+        Ok(samples) => {
+            let gain = gain.or_else(|| clip::gain(&samples).ok());
+            (Audio::Ready(samples), gain)
+        }
+        Err(_) if !path.exists() => (Audio::Missing, gain),
+        Err(_) => (Audio::Broken, gain),
+    }
+}
+
+pub(super) async fn pick() -> Vec<PathBuf> {
+    rfd::AsyncFileDialog::new()
+        .set_title("Add sounds")
+        .add_filter("Audio", AUDIO)
+        .pick_files()
+        .await
+        .unwrap_or_default()
+        .iter()
+        .map(|file| file.path().to_owned())
+        .collect()
+}
+
+pub(super) fn fonts_dir() -> PathBuf {
+    dirs::data_dir().unwrap_or_default().join("voicenote/fonts")
+}
+
+pub(super) fn families() -> Vec<String> {
+    let mut db = fontdb::Database::new();
+    db.load_system_fonts();
+    db.load_fonts_dir(fonts_dir());
+    let mut names: Vec<String> = db
+        .faces()
+        .filter_map(|face| face.families.first())
+        .map(|(name, _)| name.clone())
+        .filter(|name| name != DEFAULT_FAMILY)
+        .collect();
+    names.sort_unstable_by_key(|name| name.to_lowercase());
+    names.dedup();
+    names
+}
+
+// fonts the user added live in the data dir, so they keep working after the
+// original file moves. they're loaded into iced on every start.
+pub(super) fn custom_fonts() -> Task<Message> {
+    let read = off_thread(|| {
+        fs::read_dir(fonts_dir())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|entry| fs::read(entry.path()).ok())
+            .collect::<Vec<_>>()
+    });
+    Task::future(read).then(|files| Task::batch(files.into_iter().map(font::load)).discard())
+}
+
+pub(super) async fn pick_font() -> Result<(Vec<u8>, String), String> {
+    let file = rfd::AsyncFileDialog::new()
+        .set_title("Add font file")
+        .add_filter("Font", &["ttf", "otf"])
+        .pick_file()
+        .await
+        .ok_or_else(|| "No font file picked.".to_owned())?;
+    let path = file.path().to_owned();
+    off_thread(move || install_font(&path))
+        .await
+        .map_err(|error| format!("Couldn't add that font. {error:#}"))
+}
+
+pub(super) fn install_font(path: &Path) -> Result<(Vec<u8>, String)> {
+    let bytes = fs::read(path)?;
+    let mut db = fontdb::Database::new();
+    db.load_font_data(bytes.clone());
+    let family = db
+        .faces()
+        .find_map(|face| face.families.first())
+        .map(|(name, _)| name.clone())
+        .context("it isn't a font file")?;
+    let dir = fonts_dir();
+    fs::create_dir_all(&dir)?;
+    fs::copy(path, dir.join(path.file_name().context("no file name")?))?;
+    Ok((bytes, family))
+}
+
+// decoding is slow enough to stall the window, so it runs on its own thread.
+pub(super) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> T {
+    let (sender, receiver) = oneshot::channel();
+    std::thread::spawn(move || {
+        let _ = sender.send(work());
+    });
+    receiver.await.expect("worker thread panicked")
+}
