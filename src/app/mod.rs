@@ -14,13 +14,14 @@ use iced::{Element, Length, Point, Size, Subscription, Task, Theme, event, windo
 use futures_channel::mpsc::UnboundedReceiver;
 
 use crate::board::config::{self, Config};
-use crate::board::{Board, Clip, Edge};
+use crate::board::{Board, Clip};
 use crate::board::{TalkKey, Trigger};
 use crate::desktop::control::{self, Names, Request, Serve};
 use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
+use crate::engine::edit::Edge;
 use crate::engine::effects::Effect;
 use crate::engine::{Engine, Mics, Mode, Output};
 use crate::tools::{self, download};
@@ -28,6 +29,7 @@ use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
 use crate::ui::{self, Status};
 use speech::{SpeechState, Spoken};
 
+mod editor;
 mod hotkeys;
 mod keys;
 mod speech;
@@ -35,6 +37,8 @@ mod talk;
 mod tasks;
 mod update;
 
+pub use editor::Save;
+use editor::{EditorState, Loaded};
 pub use hotkeys::{Capture, Target};
 use keys::runtime_event;
 use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
@@ -137,7 +141,13 @@ pub enum Message {
     Rename(u64, String),
     SetMode(u64, Mode),
     SetClipVolume(u64, f32),
-    SetTrim(u64, Edge, f32),
+    EditPad(u64),
+    EditorLoaded(Loaded),
+    EditorSet(Edge, f32),
+    Preview,
+    SaveEdit(Save),
+    EditSaved(Result<PathBuf, String>),
+    CloseEditor,
     Shift(u64, isize),
     Remove(u64),
     Undo(usize),
@@ -260,6 +270,7 @@ pub struct App {
     add_menu: bool,
     link: Option<LinkState>,
     speech: Option<SpeechState>,
+    editor: Option<EditorState>,
     notice: Option<Notice>,
     expiries: u64,
     hotkeys: Hotkeys,
@@ -351,6 +362,7 @@ impl App {
             add_menu: false,
             link: None,
             speech: None,
+            editor: None,
             notice: notice.map(Notice::plain),
             expiries: 0,
             hotkeys,
@@ -421,7 +433,19 @@ impl App {
             layout = layout.push(ui::banner(notice.text.clone(), undo, close, fonts));
         }
 
-        let content = if self.settings {
+        let content = if let Some(state) = &self.editor {
+            ui::Editor {
+                name: &state.name,
+                peaks: &state.peaks,
+                edit: state.edit,
+                playhead: self.preview_position(),
+                saving: state.saving.is_some(),
+                error: state.error.as_deref(),
+                is_pad: matches!(state.origin, editor::Origin::Pad(_)),
+                fonts,
+            }
+            .view()
+        } else if self.settings {
             ui::Settings {
                 theme: &self.theme,
                 font: &self.font,
@@ -459,7 +483,7 @@ impl App {
                     clip,
                     hotkey: self.hotkey_label(target),
                     capturing: self.capturing == Some(Capture::Hotkey(target)),
-                    length: self.length(clip.id),
+                    editable: self.length(clip.id).is_some(),
                     fonts,
                 }
                 .view()
@@ -505,7 +529,7 @@ impl App {
     fn pad<'a>(&'a self, clip: &'a Clip) -> Element<'a, Message> {
         let status = match self.audio.get(&clip.id) {
             Some(Audio::Ready(samples)) => Status::Ready {
-                seconds: played(clip, samples),
+                seconds: seconds(samples),
             },
             Some(Audio::Missing) => Status::Missing,
             Some(Audio::Broken) => Status::Broken,
@@ -526,7 +550,7 @@ impl App {
 
 impl App {
     fn panel_open(&self) -> bool {
-        self.panel && !self.settings && self.selected.is_some()
+        self.panel && !self.settings && self.editor.is_none() && self.selected.is_some()
     }
 
     // the board shares the window with the panel when one is open.
@@ -562,10 +586,4 @@ impl App {
 
 fn seconds(samples: &[f32]) -> f32 {
     samples.len() as f32 / (CHANNELS as f32 * RATE as f32)
-}
-
-// how long a pad plays once its trim is applied.
-fn played(clip: &Clip, samples: &[f32]) -> f32 {
-    let span = clip.span(samples.len() / 2);
-    (span.end - span.start) as f32 / RATE as f32
 }

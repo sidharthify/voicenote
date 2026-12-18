@@ -5,8 +5,7 @@ use std::path::PathBuf;
 
 use serde::{Deserialize, Serialize};
 
-use crate::engine::clip::RATE;
-use crate::engine::{Mode, Span};
+use crate::engine::Mode;
 
 pub mod config;
 mod talk;
@@ -27,50 +26,6 @@ pub struct Clip {
     pub mode: Mode,
     pub gain: Option<f32>,
     pub hotkey: Option<Trigger>,
-    pub start: f32,
-    pub end: Option<f32>,
-    pub fade_in: f32,
-    pub fade_out: f32,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Edge {
-    Start,
-    End,
-    FadeIn,
-    FadeOut,
-}
-
-const SHORTEST: f32 = 0.05;
-
-impl Clip {
-    // what part of a clip this many frames long plays, in frames.
-    pub fn span(&self, frames: usize) -> Span {
-        let to_frames = |seconds: f32| (seconds.max(0.0) * RATE as f32) as usize;
-        Span {
-            start: to_frames(self.start),
-            end: self.end.map_or(frames, to_frames),
-            fade_in: to_frames(self.fade_in),
-            fade_out: to_frames(self.fade_out),
-        }
-        .within(frames)
-    }
-
-    // start stays a little before end, and an end at the clip's length means
-    // no trim, so a clip that gets replaced by a longer file still plays out.
-    pub fn set(&mut self, edge: Edge, seconds: f32, length: f32) {
-        let seconds = seconds.clamp(0.0, length);
-        let end = self.end.unwrap_or(length);
-        match edge {
-            Edge::Start => self.start = seconds.min(end - SHORTEST).max(0.0),
-            Edge::End => {
-                let end = seconds.max(self.start + SHORTEST);
-                self.end = (end < length).then_some(end);
-            }
-            Edge::FadeIn => self.fade_in = seconds,
-            Edge::FadeOut => self.fade_out = seconds,
-        }
-    }
 }
 
 impl Default for Clip {
@@ -84,10 +39,6 @@ impl Default for Clip {
             mode: Mode::Restart,
             gain: None,
             hotkey: None,
-            start: 0.0,
-            end: None,
-            fade_in: 0.0,
-            fade_out: 0.0,
         }
     }
 }
@@ -212,31 +163,6 @@ mod tests {
         assert_eq!(board.undo(), Some(1));
         assert_eq!(names(&board), ["a", "b", "c"]);
         assert_eq!(board.undo(), None);
-    }
-
-    #[test]
-    fn trim_keeps_start_before_end() {
-        let mut clip = Clip::default();
-        clip.set(Edge::End, 1.0, 4.0);
-        clip.set(Edge::Start, 3.0, 4.0);
-        assert_eq!(clip.end, Some(1.0));
-        assert!(clip.start < 1.0);
-        clip.set(Edge::End, 4.0, 4.0);
-        assert_eq!(clip.end, None);
-    }
-
-    #[test]
-    fn span_is_in_frames() {
-        let clip = Clip {
-            start: 0.5,
-            end: Some(1.0),
-            fade_in: 0.1,
-            ..Clip::default()
-        };
-        let span = clip.span(RATE as usize * 2);
-        assert_eq!(span.start, RATE as usize / 2);
-        assert_eq!(span.end, RATE as usize);
-        assert_eq!(span.fade_in, RATE as usize / 10);
     }
 
     #[test]

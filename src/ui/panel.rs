@@ -7,7 +7,7 @@ use iced::{Alignment, Element, Length};
 
 use super::{BODY, Icon, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, hotkey_row, icon};
 use crate::app::{Message, Target};
-use crate::board::{Clip, Edge};
+use crate::board::Clip;
 use crate::ui::theme::{self, Fonts, Tone};
 
 pub const NAME_FIELD: &str = "pad-name";
@@ -18,7 +18,7 @@ pub struct Panel<'a> {
     pub clip: &'a Clip,
     pub hotkey: Option<String>,
     pub capturing: bool,
-    pub length: Option<f32>,
+    pub editable: bool,
     pub fonts: Fonts,
 }
 
@@ -28,7 +28,7 @@ impl<'a> Panel<'a> {
             clip,
             hotkey,
             capturing,
-            length,
+            editable,
             fonts,
         } = self;
         let id = clip.id;
@@ -94,33 +94,11 @@ impl<'a> Panel<'a> {
         .spacing(10)
         .align_y(Alignment::Center);
 
-        let trim = length.map(|length| {
-            let fade = (length / 2.0).min(5.0);
-            let rows = [
-                ("Start", Edge::Start, clip.start, length),
-                ("End", Edge::End, clip.end.unwrap_or(length), length),
-                ("Fade in", Edge::FadeIn, clip.fade_in, fade),
-                ("Fade out", Edge::FadeOut, clip.fade_out, fade),
-            ];
-            let rows = rows.map(|(label, edge, value, most)| {
-                row![
-                    text(label).size(SMALL).font(fonts.regular).width(64),
-                    slider(0.0..=most, value.min(most), move |seconds| {
-                        Message::SetTrim(id, edge, seconds)
-                    })
-                    .step(0.01_f32)
-                    .style(theme::slider)
-                    .on_release(Message::Save),
-                    text(format!("{value:.2} s"))
-                        .size(SMALL)
-                        .font(fonts.regular)
-                        .width(56),
-                ]
-                .spacing(10)
-                .align_y(Alignment::Center)
-                .into()
-            });
-            column![heading("Trim")].extend(rows).spacing(8)
+        let edit = editable.then(|| {
+            button(text("Edit audio").size(BODY).font(fonts.medium))
+                .padding([6, 12])
+                .style(theme::tonal)
+                .on_press(Message::EditPad(id))
         });
 
         let remove = button(
@@ -149,7 +127,7 @@ impl<'a> Panel<'a> {
             .spacing(8),
             column![heading("Volume"), volume].spacing(8),
         ]
-        .extend(trim.map(Element::from))
+        .extend(edit.map(Element::from))
         .push(rule::horizontal(1))
         .push(remove)
         .spacing(20)

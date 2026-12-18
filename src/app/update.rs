@@ -5,12 +5,13 @@ use std::path::PathBuf;
 use iced::widget::operation;
 use iced::{Task, font, window};
 
+use super::editor;
 use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
-use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, played, window_settings};
+use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, seconds, window_settings};
 use crate::board::config::{self, Config};
 use crate::desktop::control::Request;
 use crate::desktop::{about, tray};
-use crate::engine::{Command, Mode, Output};
+use crate::engine::{Command, Mode, Output, Span};
 use crate::tools::download;
 use crate::ui;
 use crate::ui::theme::{DEFAULT_FAMILY, FontChoice, Fonts};
@@ -61,7 +62,7 @@ impl super::App {
             }
             Message::Download(download::Event::Done(path)) => {
                 self.link = None;
-                return self.add(vec![path]);
+                return editor::load_download(path);
             }
             Message::Download(download::Event::Failed(error)) => {
                 if let Some(link) = &mut self.link {
@@ -132,12 +133,13 @@ impl super::App {
                     clip.volume = volume;
                 }
             }
-            Message::SetTrim(id, edge, seconds) => {
-                let length = self.length(id);
-                if let (Some(clip), Some(length)) = (self.board.get_mut(id), length) {
-                    clip.set(edge, seconds, length);
-                }
-            }
+            Message::EditPad(id) => self.edit_pad(id),
+            Message::EditorLoaded(loaded) => self.editor_loaded(loaded),
+            Message::EditorSet(edge, seconds) => self.set_edit(edge, seconds),
+            Message::Preview => self.toggle_preview(),
+            Message::SaveEdit(save) => return self.save_edit(save),
+            Message::EditSaved(saved) => return self.edit_saved(saved),
+            Message::CloseEditor => self.close_editor(),
             Message::Shift(id, by) => {
                 self.board.shift(id, by);
                 self.save();
@@ -286,6 +288,8 @@ impl super::App {
             Message::Escape => {
                 if self.add_menu {
                     self.add_menu = false;
+                } else if self.editor.is_some() {
+                    self.close_editor();
                 } else if self.link.is_some() {
                     self.link = None;
                 } else if self.speech.is_some() {
@@ -415,9 +419,9 @@ impl super::App {
             samples: samples.clone(),
             gain: clip.gain.unwrap_or(1.0) * clip.volume,
             mode: clip.mode,
-            span: clip.span(samples.len() / 2),
+            span: Span::whole(samples.len() / 2),
         };
-        let seconds = played(clip, samples);
+        let seconds = seconds(samples);
         if clip.mode == Mode::Toggle && self.playing.contains_key(&id) {
             self.playing.remove(&id);
         } else {

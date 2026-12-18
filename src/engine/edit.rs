@@ -1,0 +1,161 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use super::Span;
+use super::clip::{CHANNELS, RATE};
+
+const SHORTEST: f32 = 0.05;
+const RATE_F: f32 = RATE as f32;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Edge {
+    Start,
+    End,
+    FadeIn,
+    FadeOut,
+}
+
+// the part of a clip to keep and how it fades, in seconds, for a clip this
+// long. start always stays a little before end.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Edit {
+    pub length: f32,
+    pub start: f32,
+    pub end: f32,
+    pub fade_in: f32,
+    pub fade_out: f32,
+}
+
+impl Edit {
+    pub fn new(samples: &[f32]) -> Self {
+        Self::whole(samples.len() as f32 / (CHANNELS as f32 * RATE_F))
+    }
+
+    pub fn set(&mut self, edge: Edge, seconds: f32) {
+        let seconds = seconds.clamp(0.0, self.length);
+        match edge {
+            Edge::Start => self.start = seconds.min(self.end - SHORTEST).max(0.0),
+            Edge::End => self.end = seconds.max(self.start + SHORTEST).min(self.length),
+            Edge::FadeIn => self.fade_in = seconds,
+            Edge::FadeOut => self.fade_out = seconds,
+        }
+    }
+
+    pub fn is_untouched(&self) -> bool {
+        *self == Self::whole(self.length)
+    }
+
+    fn whole(length: f32) -> Self {
+        Self {
+            length,
+            start: 0.0,
+            end: length,
+            fade_in: 0.0,
+            fade_out: 0.0,
+        }
+    }
+
+    pub fn span(&self) -> Span {
+        let frames = |seconds: f32| (seconds * RATE_F).round() as usize;
+        Span {
+            start: frames(self.start),
+            end: frames(self.end),
+            fade_in: frames(self.fade_in),
+            fade_out: frames(self.fade_out),
+        }
+        .within(frames(self.length))
+    }
+
+    // the kept part with its fades baked in, ready to be written out.
+    pub fn render(&self, samples: &[f32]) -> Vec<f32> {
+        let span = self.span();
+        let length = span.end - span.start;
+        let (frames, _) = samples.as_chunks::<2>();
+        frames[span.start..span.end]
+            .iter()
+            .enumerate()
+            .flat_map(|(index, [left, right])| {
+                let gain = ramp(index, span.fade_in) * ramp(length - index, span.fade_out);
+                [left * gain, right * gain]
+            })
+            .collect()
+    }
+}
+
+fn ramp(frames: usize, length: usize) -> f32 {
+    if frames >= length {
+        1.0
+    } else {
+        frames as f32 / length as f32
+    }
+}
+
+// the loudest sample in each of this many slices, for drawing a waveform.
+pub fn peaks(samples: &[f32], buckets: usize) -> Vec<f32> {
+    let size = samples.len().div_ceil(buckets).max(1);
+    samples
+        .chunks(size)
+        .map(|chunk| {
+            chunk
+                .iter()
+                .fold(0.0_f32, |peak, sample| peak.max(sample.abs()))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn clip(seconds: f32) -> Vec<f32> {
+        vec![0.5; (seconds * RATE_F) as usize * CHANNELS]
+    }
+
+    #[test]
+    fn starts_as_the_whole_clip() {
+        let edit = Edit::new(&clip(2.0));
+        assert_eq!((edit.start, edit.end), (0.0, 2.0));
+        assert!(edit.is_untouched());
+        assert_eq!(edit.render(&clip(2.0)).len(), clip(2.0).len());
+    }
+
+    #[test]
+    fn keeps_start_before_end() {
+        let mut edit = Edit::new(&clip(4.0));
+        edit.set(Edge::End, 1.0);
+        edit.set(Edge::Start, 3.0);
+        assert_eq!(edit.end, 1.0);
+        assert!(edit.start < 1.0);
+        edit.set(Edge::End, 9.0);
+        assert_eq!(edit.end, 4.0);
+        assert!(!edit.is_untouched());
+    }
+
+    #[test]
+    fn renders_only_the_kept_part() {
+        let mut edit = Edit::new(&clip(2.0));
+        edit.set(Edge::Start, 0.5);
+        edit.set(Edge::End, 1.5);
+        assert_eq!(edit.render(&clip(2.0)).len(), RATE as usize * CHANNELS);
+    }
+
+    #[test]
+    fn fades_start_and_end_at_silence() {
+        let mut edit = Edit::new(&clip(1.0));
+        edit.set(Edge::FadeIn, 0.25);
+        edit.set(Edge::FadeOut, 0.25);
+        let out = edit.render(&clip(1.0));
+        assert_eq!(out[0], 0.0);
+        assert!(out[out.len() - 1] < 0.001);
+        assert_eq!(out[out.len() / 2], 0.5);
+    }
+
+    #[test]
+    fn peaks_find_the_loudest_sample() {
+        let mut samples = vec![0.1; 100];
+        samples[42] = -0.9;
+        let peaks = peaks(&samples, 10);
+        assert_eq!(peaks.len(), 10);
+        assert_eq!(peaks[4], 0.9);
+        assert_eq!(peaks[0], 0.1);
+    }
+}

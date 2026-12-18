@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 pub mod clip;
+pub mod edit;
 pub mod effects;
 pub mod mixer;
 #[cfg(target_os = "linux")]
