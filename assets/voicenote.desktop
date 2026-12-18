@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=voicenote
+Comment=Play sounds into your microphone
+Exec=voicenote
+Icon=voicenote
+Categories=AudioVideo;Audio;
+Keywords=soundboard;microphone;sound;
