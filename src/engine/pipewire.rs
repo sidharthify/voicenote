@@ -1,0 +1,464 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+
+use std::cell::RefCell;
+use std::collections::HashMap;
+use std::mem;
+use std::rc::Rc;
+use std::sync::mpsc;
+use std::thread::{self, JoinHandle};
+
+use anyhow::{Context, Result, anyhow};
+use pipewire as pw;
+use pw::core::CoreRc;
+use pw::link::Link;
+use pw::metadata::{Metadata, MetadataListener};
+use pw::node::Node;
+use pw::properties::properties;
+use pw::registry::{GlobalObject, RegistryRc};
+use pw::spa;
+use pw::spa::utils::dict::DictRef;
+use pw::stream::{StreamBox, StreamFlags, StreamListener};
+use pw::types::ObjectType;
+use rtrb::Consumer;
+
+use super::Command;
+use super::mixer::Mixer;
+use crate::clip::{CHANNELS, RATE};
+
+const NAME: &str = "voicenote";
+const TO_MIC: &str = "voicenote-to-mic";
+const STRIDE: usize = CHANNELS * size_of::<f32>();
+const MAX_FRAMES: usize = 8192;
+
+// pipewire objects aren't Send, so everything pipewire lives on its own
+// thread and the rest of the app only ever talks to it through queues.
+pub struct Backend {
+    quit: pw::channel::Sender<()>,
+    thread: Option<JoinHandle<()>>,
+}
+
+impl Backend {
+    pub fn start(to_mic: Consumer<Command>, monitor: Consumer<Command>) -> Result<Self> {
+        let (ready, ready_rx) = mpsc::channel();
+        let (quit, quit_rx) = pw::channel::channel();
+        let thread = thread::Builder::new()
+            .name("pipewire".into())
+            .spawn(move || {
+                if let Err(error) = run(to_mic, monitor, quit_rx, &ready) {
+                    let _ = ready.send(Err(error));
+                }
+            })?;
+        ready_rx
+            .recv()
+            .map_err(|_| anyhow!("pipewire thread died"))??;
+        Ok(Self {
+            quit,
+            thread: Some(thread),
+        })
+    }
+}
+
+impl Drop for Backend {
+    fn drop(&mut self) {
+        let _ = self.quit.send(());
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+fn run(
+    to_mic: Consumer<Command>,
+    monitor: Consumer<Command>,
+    quit: pw::channel::Receiver<()>,
+    ready: &mpsc::Sender<Result<()>>,
+) -> Result<()> {
+    pw::init();
+    let main_loop = pw::main_loop::MainLoopRc::new(None)?;
+    let context = pw::context::ContextRc::new(&main_loop, None)?;
+    let core = context
+        .connect_rc(None)
+        .context("can't connect to pipewire")?;
+
+    let _virtual_mic: Node = core.create_object(
+        "adapter",
+        &properties! {
+            "factory.name" => "support.null-audio-sink",
+            "node.name" => NAME,
+            "node.description" => NAME,
+            "media.class" => "Audio/Source/Virtual",
+            "audio.channels" => "2",
+            "audio.position" => "[ FL FR ]",
+            "object.linger" => "false",
+        },
+    )?;
+
+    let graph = Rc::new(RefCell::new(Graph::default()));
+    let registry = core.get_registry_rc()?;
+    let _registry_listener = registry
+        .add_listener_local()
+        .global({
+            let graph = graph.clone();
+            let core = core.clone();
+            let registry = registry.clone();
+            move |global| added(&graph, &core, &registry, global)
+        })
+        .global_remove({
+            let graph = graph.clone();
+            let core = core.clone();
+            move |id| {
+                let mut graph = graph.borrow_mut();
+                graph.nodes.remove(&id);
+                graph.ports.retain(|port| port.id != id);
+                graph.relink(&core);
+            }
+        })
+        .register();
+
+    let _to_mic = stream(&core, TO_MIC, false, to_mic)?;
+    let _monitor = stream(&core, "voicenote-monitor", true, monitor)?;
+
+    let _quit = quit.attach(main_loop.loop_(), {
+        let main_loop = main_loop.clone();
+        move |()| main_loop.quit()
+    });
+    let _ = ready.send(Ok(()));
+    main_loop.run();
+    Ok(())
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Port {
+    id: u32,
+    node: u32,
+    output: bool,
+    channel: String,
+}
+
+#[derive(Default)]
+struct Graph {
+    nodes: HashMap<u32, String>,
+    ports: Vec<Port>,
+    default_source: Option<String>,
+    links: Vec<((Port, Port), Link)>,
+    metadata: Option<(Metadata, MetadataListener)>,
+}
+
+impl Graph {
+    fn node(&self, name: &str) -> Option<u32> {
+        self.nodes
+            .iter()
+            .find(|(_, node)| *node == name)
+            .map(|(&id, _)| id)
+    }
+
+    // the session manager won't route a playback stream into a source, so the
+    // to mic stream is linked here the same way as the real mic.
+    fn wanted_links(&self) -> Vec<(Port, Port)> {
+        let Some(virtual_mic) = self.node(NAME) else {
+            return Vec::new();
+        };
+        let mic = self
+            .default_source
+            .as_deref()
+            .and_then(|name| self.node(name))
+            .filter(|&mic| mic != virtual_mic);
+        [mic, self.node(TO_MIC)]
+            .into_iter()
+            .flatten()
+            .flat_map(|from| links(&self.ports, from, virtual_mic))
+            .collect()
+    }
+
+    // the real mic is linked straight into the virtual mic inside the graph,
+    // so the app never touches the voice path and adds no latency to it.
+    fn relink(&mut self, core: &CoreRc) {
+        let wanted = self.wanted_links();
+        let (kept, stale): (Vec<_>, Vec<_>) = mem::take(&mut self.links)
+            .into_iter()
+            .partition(|(pair, _)| wanted.contains(pair));
+        for (_, link) in stale {
+            let _ = core.destroy_object(link);
+        }
+        self.links = kept;
+        for pair in wanted {
+            if self.links.iter().any(|(linked, _)| *linked == pair) {
+                continue;
+            }
+            if let Ok(link) = create_link(core, &pair) {
+                self.links.push((pair, link));
+            }
+        }
+    }
+}
+
+fn create_link(core: &CoreRc, (output, input): &(Port, Port)) -> Result<Link> {
+    let link = core.create_object(
+        "link-factory",
+        &properties! {
+            "link.output.node" => output.node.to_string(),
+            "link.output.port" => output.id.to_string(),
+            "link.input.node" => input.node.to_string(),
+            "link.input.port" => input.id.to_string(),
+            "object.linger" => "false",
+        },
+    )?;
+    Ok(link)
+}
+
+fn added(
+    shared: &Rc<RefCell<Graph>>,
+    core: &CoreRc,
+    registry: &RegistryRc,
+    global: &GlobalObject<&DictRef>,
+) {
+    let Some(props) = global.props else {
+        return;
+    };
+    let mut graph = shared.borrow_mut();
+    match global.type_ {
+        ObjectType::Node => {
+            if let Some(name) = props.get("node.name") {
+                graph.nodes.insert(global.id, name.to_owned());
+            }
+        }
+        ObjectType::Port if props.get("port.monitor") != Some("true") => {
+            let node = props.get("node.id").and_then(|id| id.parse().ok());
+            let channel = props.get("audio.channel");
+            if let (Some(node), Some(channel)) = (node, channel) {
+                graph.ports.push(Port {
+                    id: global.id,
+                    node,
+                    output: props.get("port.direction") == Some("out"),
+                    channel: channel.to_owned(),
+                });
+            }
+        }
+        ObjectType::Metadata if props.get("metadata.name") == Some("default") => {
+            let Ok(metadata) = registry.bind::<Metadata, _>(global) else {
+                return;
+            };
+            let listener = metadata
+                .add_listener_local()
+                .property({
+                    let shared = Rc::downgrade(shared);
+                    let core = core.clone();
+                    move |_, key, _, value| {
+                        if key == Some("default.audio.source")
+                            && let Some(shared) = shared.upgrade()
+                        {
+                            let mut graph = shared.borrow_mut();
+                            graph.default_source = value.and_then(json_name).map(str::to_owned);
+                            graph.relink(&core);
+                        }
+                        0
+                    }
+                })
+                .register();
+            graph.metadata = Some((metadata, listener));
+            return;
+        }
+        _ => return,
+    }
+    graph.relink(core);
+}
+
+// each input channel takes the output port with the same channel, and a mono
+// output feeds both.
+fn links(ports: &[Port], from: u32, to: u32) -> Vec<(Port, Port)> {
+    let outputs: Vec<&Port> = ports
+        .iter()
+        .filter(|port| port.node == from && port.output)
+        .collect();
+    ports
+        .iter()
+        .filter(|port| port.node == to && !port.output)
+        .filter_map(|input| {
+            let output = outputs
+                .iter()
+                .find(|output| output.channel == input.channel)
+                .or(outputs.first())?;
+            Some(((*output).clone(), input.clone()))
+        })
+        .collect()
+}
+
+// default node metadata looks like {"name":"alsa_input.usb-..."}.
+fn json_name(value: &str) -> Option<&str> {
+    let rest = &value[value.find("\"name\"")? + "\"name\"".len()..];
+    let rest = &rest[rest.find('"')? + 1..];
+    Some(&rest[..rest.find('"')?])
+}
+
+struct StreamState {
+    mixer: Mixer,
+    commands: Consumer<Command>,
+    scratch: Vec<f32>,
+}
+
+fn stream<'c>(
+    core: &'c CoreRc,
+    name: &str,
+    autoconnect: bool,
+    commands: Consumer<Command>,
+) -> Result<(StreamBox<'c>, StreamListener<StreamState>)> {
+    let props = properties! {
+        *pw::keys::MEDIA_TYPE => "Audio",
+        *pw::keys::MEDIA_CATEGORY => "Playback",
+        *pw::keys::NODE_NAME => name,
+        *pw::keys::APP_NAME => NAME,
+    };
+    let stream = StreamBox::new(core, name, props)?;
+    let state = StreamState {
+        mixer: Mixer::new(),
+        commands,
+        scratch: vec![0.0; MAX_FRAMES * CHANNELS],
+    };
+    let listener = stream
+        .add_local_listener_with_user_data(state)
+        .process(process)
+        .register()?;
+
+    let mut info = spa::param::audio::AudioInfoRaw::new();
+    info.set_format(spa::param::audio::AudioFormat::F32LE);
+    info.set_rate(RATE);
+    info.set_channels(CHANNELS as u32);
+    let mut position = [0; spa::param::audio::MAX_CHANNELS];
+    position[0] = spa::sys::SPA_AUDIO_CHANNEL_FL;
+    position[1] = spa::sys::SPA_AUDIO_CHANNEL_FR;
+    info.set_position(position);
+    let format = spa::pod::serialize::PodSerializer::serialize(
+        std::io::Cursor::new(Vec::new()),
+        &spa::pod::Value::Object(spa::pod::Object {
+            type_: spa::sys::SPA_TYPE_OBJECT_Format,
+            id: spa::sys::SPA_PARAM_EnumFormat,
+            properties: info.into(),
+        }),
+    )?
+    .0
+    .into_inner();
+    let mut params = [spa::pod::Pod::from_bytes(&format).context("bad format pod")?];
+
+    let mut flags = StreamFlags::MAP_BUFFERS | StreamFlags::RT_PROCESS;
+    if autoconnect {
+        flags |= StreamFlags::AUTOCONNECT;
+    }
+    stream.connect(spa::utils::Direction::Output, None, flags, &mut params)?;
+    Ok((stream, listener))
+}
+
+// runs on the realtime thread. see the mixer for what that rules out.
+fn process(stream: &pw::stream::Stream, state: &mut StreamState) {
+    while let Ok(command) = state.commands.pop() {
+        state.mixer.apply(command);
+    }
+    let Some(mut buffer) = stream.dequeue_buffer() else {
+        return;
+    };
+    let requested = buffer.requested() as usize;
+    let data = &mut buffer.datas_mut()[0];
+    let Some(bytes) = data.data() else {
+        return;
+    };
+    let mut frames = (bytes.len() / STRIDE).min(MAX_FRAMES);
+    if requested > 0 {
+        frames = frames.min(requested);
+    }
+    let out = &mut state.scratch[..frames * CHANNELS];
+    state.mixer.mix(out);
+    for (bytes, sample) in bytes.as_chunks_mut::<4>().0.iter_mut().zip(out.iter()) {
+        *bytes = sample.to_le_bytes();
+    }
+    let chunk = data.chunk_mut();
+    *chunk.offset_mut() = 0;
+    *chunk.stride_mut() = STRIDE as i32;
+    *chunk.size_mut() = (frames * STRIDE) as u32;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn port(id: u32, node: u32, output: bool, channel: &str) -> Port {
+        Port {
+            id,
+            node,
+            output,
+            channel: channel.to_owned(),
+        }
+    }
+
+    fn pairs(links: Vec<(Port, Port)>) -> Vec<(u32, u32)> {
+        links
+            .iter()
+            .map(|(output, input)| (output.id, input.id))
+            .collect()
+    }
+
+    #[test]
+    fn stereo_mic_links_by_channel() {
+        let ports = [
+            port(1, 10, true, "FR"),
+            port(2, 10, true, "FL"),
+            port(3, 20, false, "FL"),
+            port(4, 20, false, "FR"),
+            port(5, 20, true, "FL"),
+        ];
+        assert_eq!(pairs(links(&ports, 10, 20)), [(2, 3), (1, 4)]);
+    }
+
+    #[test]
+    fn mono_mic_feeds_both_channels() {
+        let ports = [
+            port(1, 10, true, "MONO"),
+            port(3, 20, false, "FL"),
+            port(4, 20, false, "FR"),
+        ];
+        assert_eq!(pairs(links(&ports, 10, 20)), [(1, 3), (1, 4)]);
+    }
+
+    #[test]
+    fn missing_mic_links_nothing() {
+        let ports = [port(3, 20, false, "FL"), port(4, 20, false, "FR")];
+        assert!(links(&ports, 10, 20).is_empty());
+    }
+
+    #[test]
+    fn virtual_mic_as_default_source_links_nothing() {
+        let mut graph = Graph::default();
+        graph.nodes.insert(20, NAME.to_owned());
+        graph.ports = vec![port(3, 20, false, "FL"), port(5, 20, true, "FL")];
+        graph.default_source = Some(NAME.to_owned());
+        assert!(graph.wanted_links().is_empty());
+    }
+
+    #[test]
+    fn links_mic_and_to_mic_stream_into_virtual_mic() {
+        let mut graph = Graph::default();
+        graph.nodes.insert(10, "mic".to_owned());
+        graph.nodes.insert(20, NAME.to_owned());
+        graph.nodes.insert(30, TO_MIC.to_owned());
+        graph.ports = vec![
+            port(1, 10, true, "MONO"),
+            port(3, 20, false, "FL"),
+            port(4, 20, false, "FR"),
+            port(5, 30, true, "FL"),
+            port(6, 30, true, "FR"),
+        ];
+        graph.default_source = Some("mic".to_owned());
+        assert_eq!(
+            pairs(graph.wanted_links()),
+            [(1, 3), (1, 4), (5, 3), (6, 4)]
+        );
+    }
+
+    #[test]
+    fn reads_default_node_name() {
+        assert_eq!(
+            json_name(r#"{"name":"alsa_input.usb"}"#),
+            Some("alsa_input.usb")
+        );
+        assert_eq!(json_name(r#"{ "name": "a b" }"#), Some("a b"));
+        assert_eq!(json_name("{}"), None);
+    }
+}

@@ -9,6 +9,8 @@ repository = "https://github.com/sidharthify/voicenote"
 [dependencies]
 anyhow = "1"
 ebur128 = "0.1"
+pipewire = { version = "0.10", features = ["v0_3_49"] }
+rtrb = "0.4"
 rubato = "5"
 symphonia = { version = "0.6", features = ["all-codecs", "all-formats"] }
 
