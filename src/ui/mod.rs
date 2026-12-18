@@ -27,7 +27,7 @@ const SMALL: u32 = 12;
 const BODY: u32 = 14;
 const NAME: u32 = 15;
 const TITLE: u32 = 18;
-const PANEL_WIDTH: f32 = 300.0;
+pub const PANEL_WIDTH: f32 = 300.0;
 
 const MODES: [(Mode, &str, &str); 4] = [
     (Mode::Restart, "Press again restarts", ""),

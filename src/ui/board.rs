@@ -74,10 +74,7 @@ impl<'a> Pad<'a> {
         let ready = matches!(self.status, Status::Ready { .. });
         let name = text(&self.clip.name).size(NAME).font(fonts.medium);
         let (meta, tone) = match self.status {
-            Status::Ready { seconds } => (
-                meta(seconds, self.clip.mode, self.hotkey.as_deref()),
-                Tone::Muted,
-            ),
+            Status::Ready { seconds } => (meta(seconds, self.clip.mode), Tone::Muted),
             Status::Loading => ("Loading".to_owned(), Tone::Muted),
             Status::Missing => ("File missing".to_owned(), Tone::Danger),
             Status::Broken => ("Can't play this file".to_owned(), Tone::Danger),
@@ -90,7 +87,17 @@ impl<'a> Pad<'a> {
                 .style(theme::text(tone)),
             space().width(Length::Fill),
         ]
-        .extend(ready.then(|| icon(Icon::Play, 14.0, play_tone)))
+        .spacing(8)
+        .extend(ready.then(|| {
+            match &self.hotkey {
+                Some(hotkey) => text(hotkey.clone())
+                    .size(SMALL)
+                    .font(fonts.medium)
+                    .style(theme::text(play_tone))
+                    .into(),
+                None => icon(Icon::Play, 14.0, play_tone),
+            }
+        }))
         .align_y(Alignment::Center);
         let content = column![name, space().height(Length::Fill), footer].padding(12);
         let body = stack![]
@@ -119,7 +126,7 @@ impl<'a> Pad<'a> {
     }
 }
 
-fn meta(seconds: f32, mode: Mode, hotkey: Option<&str>) -> String {
+fn meta(seconds: f32, mode: Mode) -> String {
     let length = if seconds < 10.0 {
         format!("{seconds:.1} s")
     } else {
@@ -131,7 +138,7 @@ fn meta(seconds: f32, mode: Mode, hotkey: Option<&str>) -> String {
         .find(|(each, _, _)| *each == mode)
         .map(|(_, _, tag)| *tag)
         .filter(|tag| !tag.is_empty());
-    [Some(length.as_str()), tag, hotkey]
+    [Some(length.as_str()), tag]
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()

@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use iced::widget::text::Wrapping;
 use iced::widget::{button, column, container, pick_list, row, rule, slider, space, text, tooltip};
 use iced::{Alignment, Element, Length};
 
@@ -8,7 +9,12 @@ use crate::app::Message;
 use crate::engine::{Mics, Output};
 use crate::ui::theme::{self, Fonts, Tone};
 
-pub fn top_bar<'a>(mic_volume: f32, monitor_volume: f32, fonts: Fonts) -> Element<'a, Message> {
+pub fn top_bar<'a>(
+    mic_volume: f32,
+    monitor_volume: f32,
+    compact: bool,
+    fonts: Fonts,
+) -> Element<'a, Message> {
     let bar = row![
         button(labeled(Icon::Plus, "Add sounds", Tone::OnAccent, fonts))
             .padding([8, 14])
@@ -29,39 +35,59 @@ pub fn top_bar<'a>(mic_volume: f32, monitor_volume: f32, fonts: Fonts) -> Elemen
             fonts
         ),
         space().width(Length::Fill),
-        tooltip(
-            button(labeled(Icon::Replay, "Save replay", Tone::Text, fonts))
-                .padding([8, 14])
-                .style(theme::tonal)
-                .on_press(Message::SaveReplay),
-            container(
-                text("Saves the last 40 seconds of desktop audio as a pad")
-                    .size(SMALL)
-                    .font(fonts.regular),
-            )
-            .padding([4, 8])
-            .style(theme::surface),
-            tooltip::Position::Bottom,
+        tool(
+            Icon::Replay,
+            (!compact).then_some("Replay"),
+            "Saves the last 40 seconds of desktop audio as a pad",
+            Message::SaveReplay,
+            fonts,
         ),
-        button(labeled(Icon::Stop, "Stop all", Tone::Text, fonts))
-            .padding([8, 14])
-            .style(theme::tonal)
-            .on_press(Message::StopAll),
-        tooltip(
-            button(icon(Icon::Settings, 18.0, Tone::Text))
-                .padding(9)
-                .style(theme::quiet)
-                .on_press(Message::ToggleSettings),
-            container(text("Settings  Ctrl+,").size(SMALL).font(fonts.regular))
-                .padding([4, 8])
-                .style(theme::surface),
-            tooltip::Position::Bottom,
+        tool(
+            Icon::Stop,
+            (!compact).then_some("Stop all"),
+            "Stop all  Esc",
+            Message::StopAll,
+            fonts,
+        ),
+        tool(
+            Icon::Settings,
+            None,
+            "Settings  Ctrl+,",
+            Message::ToggleSettings,
+            fonts,
         ),
     ]
     .spacing(20)
     .padding([12.0, PADDING])
     .align_y(Alignment::Center);
     column![bar, rule::horizontal(1)].into()
+}
+
+// a button with an icon, a label when there's room for one, and a tooltip that
+// says what it does either way.
+fn tool<'a>(
+    glyph: Icon,
+    label: Option<&'a str>,
+    tip: &'a str,
+    message: Message,
+    fonts: Fonts,
+) -> Element<'a, Message> {
+    let face: Element<'a, Message> = match label {
+        Some(label) => labeled(glyph, label, Tone::Text, fonts).into(),
+        None => icon(glyph, 18.0, Tone::Text),
+    };
+    let padding = if label.is_some() { [8, 14] } else { [9, 9] };
+    tooltip(
+        button(face)
+            .padding(padding)
+            .style(theme::tonal)
+            .on_press(message),
+        container(text(tip).size(SMALL).font(fonts.regular))
+            .padding([4, 8])
+            .style(theme::surface),
+        tooltip::Position::Bottom,
+    )
+    .into()
 }
 
 fn volume<'a>(
@@ -76,27 +102,31 @@ fn volume<'a>(
         text(label)
             .size(SMALL)
             .font(fonts.regular)
-            .style(theme::text(Tone::Muted)),
-        space().width(Length::Fill),
-        text(format!("{:.0}%", value * 100.0))
-            .size(SMALL)
-            .font(fonts.regular)
+            .wrapping(Wrapping::None)
             .style(theme::text(Tone::Muted)),
     ]
     .spacing(6)
     .align_y(Alignment::Center);
-    column![
-        header,
+    let control = row![
         slider(0.0..=1.0, value, move |value| Message::SetVolume(
             output, value
         ))
         .step(0.01_f32)
         .style(theme::slider)
         .on_release(Message::Save),
+        text(format!("{:.0}%", value * 100.0))
+            .size(SMALL)
+            .font(fonts.regular)
+            .width(34)
+            .style(theme::text(Tone::Muted)),
     ]
-    .spacing(6)
-    .width(200)
-    .into()
+    .spacing(8)
+    .align_y(Alignment::Center);
+    column![header, control]
+        .spacing(6)
+        .width(Length::Fill)
+        .max_width(200)
+        .into()
 }
 
 pub fn banner<'a>(

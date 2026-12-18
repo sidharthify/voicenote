@@ -9,7 +9,7 @@ use crate::ui;
 impl super::App {
     pub(super) fn shortcut(&self, event: keyboard::Event) -> Option<Message> {
         let selected = self.selected;
-        let columns = ui::columns(self.window.width) as isize;
+        let columns = ui::columns(self.board_width()) as isize;
         match event {
             keyboard::Event::KeyPressed {
                 key,

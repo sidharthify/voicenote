@@ -36,6 +36,7 @@ const AUDIO: &[&str] = &[
     "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "caf", "mka", "webm",
 ];
 const UNDO_TIME: Duration = Duration::from_secs(4);
+const COMPACT_WIDTH: f32 = 980.0;
 
 pub fn run() -> iced::Result {
     let path = config::path();
@@ -272,8 +273,12 @@ impl App {
 
     fn view(&self, _window: window::Id) -> Element<'_, Message> {
         let fonts = self.fonts;
-        let mut layout =
-            Column::new().push(ui::top_bar(self.mic_volume, self.monitor_volume, fonts));
+        let mut layout = Column::new().push(ui::top_bar(
+            self.mic_volume,
+            self.monitor_volume,
+            self.window.width < COMPACT_WIDTH,
+            fonts,
+        ));
         if let Err(error) = &self.engine {
             let text = format!("Can't reach PipeWire, so sounds won't play. {error}");
             layout = layout.push(ui::banner(
@@ -314,11 +319,11 @@ impl App {
             ui::empty(fonts)
         } else {
             let pads = self.board.clips.iter().map(|clip| self.pad(clip)).collect();
-            ui::board(pads, self.window.width)
+            ui::board(pads, self.board_width())
         };
         let panel = self
             .selected
-            .filter(|_| self.panel && !self.settings)
+            .filter(|_| self.panel_open())
             .and_then(|id| self.board.get(id))
             .map(|clip| {
                 let target = Target::Pad(clip.id);
@@ -376,6 +381,20 @@ impl App {
 }
 
 impl App {
+    fn panel_open(&self) -> bool {
+        self.panel && !self.settings && self.selected.is_some()
+    }
+
+    // the board shares the window with the panel when one is open.
+    fn board_width(&self) -> f32 {
+        let panel = if self.panel_open() {
+            ui::PANEL_WIDTH + 1.0
+        } else {
+            0.0
+        };
+        self.window.width - panel
+    }
+
     // the full length of a loaded clip, before any trim.
     fn length(&self, id: u64) -> Option<f32> {
         match self.audio.get(&id) {
