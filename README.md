@@ -10,7 +10,7 @@
 
 ## Overview
 > [!NOTE]
-> voicenote is still a work in progress. Everything below works, but there's no tagged release yet and things will move around.
+> voicenote is still early. Everything below works, but expect rough edges and things moving around between releases.
 
 ---
 
@@ -107,13 +107,22 @@ Tests are `cargo test`, and `cargo test -- --ignored` also runs the two that dow
 
 ## Usage
 
-The quickest way to try it is:
+Grab the AppImage from the [Releases](https://github.com/sidharthify/voicenote/releases/latest) page, make it executable and run it:
+
+```sh
+chmod +x voicenote-x86_64.AppImage
+./voicenote-x86_64.AppImage
+```
+
+It's built on Ubuntu 24.04, so it needs a distro with glibc 2.39 or newer, which lines up with the ones that ship PipeWire 1.0 anyway. It uses your system's PipeWire and Wayland libraries instead of bundling its own, since those have to match what's actually running. Link import and text to speech need `yt-dlp` and `piper` installed on your system.
+
+With Nix:
 
 ```sh
 nix run github:sidharthify/voicenote
 ```
 
-On NixOS, add the flake as an input and put `inputs.voicenote.packages.x86_64-linux.default` in your packages, which also installs the desktop entry and the icon. Once there's a tagged release, there'll be an AppImage on the [Releases](https://github.com/sidharthify/voicenote/releases/latest) page too.
+On NixOS, add the flake as an input and put `inputs.voicenote.packages.x86_64-linux.default` in your packages, which also installs the desktop entry and the icon.
 
 ## License
 
