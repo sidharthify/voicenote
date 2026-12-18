@@ -8,10 +8,12 @@ use std::sync::Arc;
 
 use anyhow::Result;
 use rtrb::{Producer, RingBuffer};
+use serde::{Deserialize, Serialize};
 
 const QUEUE: usize = 256;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum Mode {
     Restart,
     Overlap,
