@@ -7,3 +7,9 @@ description = "Soundboard that plays clips into a virtual microphone"
 repository = "https://github.com/sidharthify/voicenote"
 
 [dependencies]
+anyhow = "1"
+rubato = "5"
+symphonia = { version = "0.6", features = ["all-codecs", "all-formats"] }
+
+[dev-dependencies]
+hound = "3"
