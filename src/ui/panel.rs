@@ -107,7 +107,13 @@ impl<'a> Panel<'a> {
             column![heading("When pressed"), Column::from_iter(modes)].spacing(6),
             column![
                 heading("Hotkey"),
-                hotkey_row(hotkey, capturing, Target::Pad(id), fonts),
+                hotkey_row(
+                    hotkey,
+                    capturing,
+                    Message::CaptureHotkey(Target::Pad(id)),
+                    Message::ClearHotkey(Target::Pad(id)),
+                    fonts,
+                ),
             ]
             .spacing(8),
             column![heading("Volume"), volume].spacing(8),

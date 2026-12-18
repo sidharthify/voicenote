@@ -20,6 +20,9 @@ pub struct Settings<'a> {
     pub author_link: &'a str,
     pub stop_hotkey: Option<String>,
     pub capturing_stop: bool,
+    pub talk_key: Option<String>,
+    pub capturing_talk: bool,
+    pub talk_error: Option<&'a str>,
     pub hotkey_error: Option<&'a str>,
     pub fonts: Fonts,
 }
@@ -118,7 +121,8 @@ impl<'a> Settings<'a> {
             hotkey_row(
                 self.stop_hotkey,
                 self.capturing_stop,
-                Target::StopAll,
+                Message::CaptureHotkey(Target::StopAll),
+                Message::ClearHotkey(Target::StopAll),
                 fonts,
             ),
         ))
@@ -129,6 +133,25 @@ impl<'a> Settings<'a> {
                 .style(theme::text(Tone::Muted))
                 .into()
         }))
+        .push(field(
+            "Push-to-talk",
+            hotkey_row(
+                self.talk_key,
+                self.capturing_talk,
+                Message::CaptureTalk,
+                Message::ClearTalk,
+                fonts,
+            ),
+        ))
+        .push(
+            text(match self.talk_error {
+                Some(error) => format!("Couldn't hold the key. {error}"),
+                None => "Held while a sound plays, so your voice app sends it. KDE asks once to allow this.".to_owned(),
+            })
+            .size(SMALL)
+            .font(fonts.regular)
+            .style(theme::text(Tone::Muted)),
+        )
         .push(rule::horizontal(1))
         .push(about)
         .spacing(20)

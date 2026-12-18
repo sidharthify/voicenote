@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use iced::keyboard::{self, Key, key::Named};
-use iced::{Event, event, window};
+use iced::{Event, event, mouse, window};
 
 use super::Message;
 use crate::ui;
@@ -69,6 +69,9 @@ pub(super) fn runtime_event(
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(window)),
+        Event::Mouse(mouse::Event::ButtonPressed(
+            button @ (mouse::Button::Middle | mouse::Button::Back | mouse::Button::Forward),
+        )) => Some(Message::Mouse(button)),
         _ => None,
     }
 }

@@ -3,7 +3,7 @@
 use iced::widget::{Row, button, row, space, svg, text};
 use iced::{Alignment, Element, Length};
 
-use crate::app::{Message, Target};
+use crate::app::Message;
 use crate::engine::Mode;
 use theme::{Fonts, Tone};
 
@@ -78,7 +78,8 @@ fn labeled<'a>(glyph: Icon, label: &'a str, tone: Tone, fonts: Fonts) -> Row<'a,
 fn hotkey_row<'a>(
     label: Option<String>,
     capturing: bool,
-    target: Target,
+    set: Message,
+    clear: Message,
     fonts: Fonts,
 ) -> Element<'a, Message> {
     let (shown, tone) = match (&label, capturing) {
@@ -86,12 +87,12 @@ fn hotkey_row<'a>(
         (Some(label), false) => (label.clone(), Tone::Text),
         (None, false) => ("None".to_owned(), Tone::Muted),
     };
-    let set = if label.is_some() { "Change" } else { "Set" };
+    let action = if label.is_some() { "Change" } else { "Set" };
     let clear = label.is_some().then(|| {
         button(text("Clear").size(BODY).font(fonts.regular))
             .padding([4, 8])
             .style(theme::quiet)
-            .on_press(Message::ClearHotkey(target))
+            .on_press(clear)
             .into()
     });
     row![
@@ -100,10 +101,10 @@ fn hotkey_row<'a>(
             .font(fonts.regular)
             .style(theme::text(tone)),
         space().width(Length::Fill),
-        button(text(set).size(BODY).font(fonts.medium))
+        button(text(action).size(BODY).font(fonts.medium))
             .padding([4, 10])
             .style(theme::tonal)
-            .on_press(Message::CaptureHotkey(target)),
+            .on_press(set),
     ]
     .extend(clear)
     .spacing(6)

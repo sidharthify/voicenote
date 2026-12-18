@@ -8,8 +8,10 @@ use serde::{Deserialize, Serialize};
 use crate::engine::Mode;
 
 pub mod config;
+mod talk;
 mod trigger;
 
+pub use talk::{Input, TalkKey};
 pub use trigger::Trigger;
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]

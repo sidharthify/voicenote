@@ -7,7 +7,7 @@ use iced::widget::operation;
 use iced::{Task, font, window};
 
 use super::tasks::{load, off_thread, pick, pick_font, start_engine, start_tray};
-use super::{Audio, Message, Notice, UNDO_TIME, seconds, window_settings};
+use super::{Audio, Capture, Message, Notice, UNDO_TIME, seconds, window_settings};
 use crate::board::config::{self, Config};
 use crate::desktop::{about, tray};
 use crate::engine::{Command, Mode, Output};
@@ -16,6 +16,11 @@ use crate::ui::theme::{DEFAULT_FAMILY, FontChoice, Fonts};
 
 impl super::App {
     pub(super) fn update(&mut self, message: Message) -> Task<Message> {
+        let task = self.handle(message);
+        Task::batch([task, self.sync_talk()])
+    }
+
+    fn handle(&mut self, message: Message) -> Task<Message> {
         match message {
             Message::AddSounds => return Task::perform(pick(), Message::Picked),
             Message::Picked(paths) => return self.add(paths),
@@ -182,14 +187,19 @@ impl super::App {
                 }
             }
             Message::Key(event) => {
-                if let Some(target) = self.capturing {
-                    self.capture(target, event);
+                if let Some(capture) = self.capturing {
+                    return self.capture(capture, event);
                 } else if let Some(message) = self.shortcut(event) {
                     return self.update(message);
                 }
             }
             Message::Hotkey(event) => return self.hotkey_event(event),
-            Message::CaptureHotkey(target) => self.capturing = Some(target),
+            Message::CaptureHotkey(target) => self.capturing = Some(Capture::Hotkey(target)),
+            Message::CaptureTalk => self.capturing = Some(Capture::Talk),
+            Message::ClearTalk => return self.set_talk_key(None),
+            Message::Talk(event) => self.talk_event(event),
+            Message::TalkTail => self.talk_tail(),
+            Message::Mouse(button) => return self.capture_button(button),
             Message::ClearHotkey(target) => self.set_hotkey(target, None),
             Message::Resized(size) => self.window = size,
             Message::Frame => {
@@ -366,6 +376,8 @@ impl super::App {
             font: self.font.0.clone(),
             tray: self.keep_in_tray,
             stop_hotkey: self.stop_hotkey.clone(),
+            talk_key: self.talk_key.clone(),
+            talk_token: self.talk_token.clone(),
             clips: self.board.clips.clone(),
         };
         self.rebind();

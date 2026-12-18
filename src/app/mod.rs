@@ -11,10 +11,11 @@ use iced::theme::Mode as SystemMode;
 use iced::widget::{Column, row};
 use iced::{Element, Length, Size, Subscription, Task, Theme, event, window};
 
-use crate::board::Trigger;
 use crate::board::config::{self, Config};
 use crate::board::{Board, Clip};
+use crate::board::{TalkKey, Trigger};
 use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
+use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
 use crate::engine::clip::{CHANNELS, RATE};
 use crate::engine::{Engine, Mics, Mode, Output};
@@ -23,10 +24,11 @@ use crate::ui::{self, Status};
 
 mod hotkeys;
 mod keys;
+mod talk;
 mod tasks;
 mod update;
 
-pub use hotkeys::Target;
+pub use hotkeys::{Capture, Target};
 use keys::runtime_event;
 use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
 
@@ -122,6 +124,11 @@ pub enum Message {
     Hotkey(global::Event),
     CaptureHotkey(Target),
     ClearHotkey(Target),
+    CaptureTalk,
+    ClearTalk,
+    Talk(push_to_talk::Event),
+    TalkTail,
+    Mouse(iced::mouse::Button),
     CloseRequested(window::Id),
     Quit,
 }
@@ -178,8 +185,14 @@ pub struct App {
     bindings: Vec<(Binding, Target)>,
     bound: HashMap<String, String>,
     hotkey_error: Option<String>,
-    capturing: Option<Target>,
+    capturing: Option<Capture>,
     stop_hotkey: Option<Trigger>,
+    talk_key: Option<TalkKey>,
+    talk_token: Option<String>,
+    talk: Option<Talk>,
+    talk_error: Option<String>,
+    talking: bool,
+    releasing: bool,
 }
 
 impl App {
@@ -240,9 +253,16 @@ impl App {
             hotkey_error: None,
             capturing: None,
             stop_hotkey: config.stop_hotkey,
+            talk_key: config.talk_key,
+            talk_token: config.talk_token,
+            talk: None,
+            talk_error: None,
+            talking: false,
+            releasing: false,
         };
         app.rebind();
-        (app, tasks)
+        let talk = app.start_talk();
+        (app, Task::batch([tasks, talk]))
     }
 
     fn view(&self, _window: window::Id) -> Element<'_, Message> {
@@ -275,7 +295,10 @@ impl App {
                 contributors: self.contributors.as_ref(),
                 author_link: &self.author_link,
                 stop_hotkey: self.hotkey_label(Target::StopAll),
-                capturing_stop: self.capturing == Some(Target::StopAll),
+                capturing_stop: self.capturing == Some(Capture::Hotkey(Target::StopAll)),
+                talk_key: self.talk_key.as_ref().map(|key| key.label().to_owned()),
+                capturing_talk: self.capturing == Some(Capture::Talk),
+                talk_error: self.talk_error.as_deref(),
                 hotkey_error: self.hotkey_error.as_deref(),
                 fonts,
             }
@@ -295,7 +318,7 @@ impl App {
                 ui::Panel {
                     clip,
                     hotkey: self.hotkey_label(target),
-                    capturing: self.capturing == Some(target),
+                    capturing: self.capturing == Some(Capture::Hotkey(target)),
                     fonts,
                 }
                 .view()

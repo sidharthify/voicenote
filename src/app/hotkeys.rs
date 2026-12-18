@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use iced::Task;
 use iced::keyboard::{self, Key, key::Named};
+use iced::{Task, mouse};
 
 use super::{App, Message};
-use crate::board::Trigger;
+use crate::board::{TalkKey, Trigger};
 use crate::desktop::hotkeys::{Binding, Event};
 
 // something a key combination can be set for.
@@ -12,6 +12,13 @@ use crate::desktop::hotkeys::{Binding, Event};
 pub enum Target {
     Pad(u64),
     StopAll,
+}
+
+// what the next key press goes to while a key is being set.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Capture {
+    Hotkey(Target),
+    Talk,
 }
 
 impl App {
@@ -99,9 +106,9 @@ impl App {
         self.save();
     }
 
-    // while a key is being set, the next combination goes to it and nothing
-    // else. escape gives up.
-    pub(super) fn capture(&mut self, target: Target, event: keyboard::Event) {
+    // while a key is being set, the next press goes to it and nothing else.
+    // escape gives up.
+    pub(super) fn capture(&mut self, capture: Capture, event: keyboard::Event) -> Task<Message> {
         let keyboard::Event::KeyPressed {
             key,
             physical_key,
@@ -109,15 +116,38 @@ impl App {
             ..
         } = event
         else {
-            return;
+            return Task::none();
         };
         if key == Key::Named(Named::Escape) {
             self.capturing = None;
-            return;
+            return Task::none();
         }
-        if let Some(trigger) = Trigger::from_key(modifiers, physical_key) {
-            self.capturing = None;
-            self.set_hotkey(target, Some(trigger));
+        match capture {
+            Capture::Hotkey(target) => {
+                if let Some(trigger) = Trigger::from_key(modifiers, physical_key) {
+                    self.capturing = None;
+                    self.set_hotkey(target, Some(trigger));
+                }
+                Task::none()
+            }
+            Capture::Talk => match TalkKey::from_key(physical_key) {
+                Some(key) => {
+                    self.capturing = None;
+                    self.set_talk_key(Some(key))
+                }
+                None => Task::none(),
+            },
         }
+    }
+
+    pub(super) fn capture_button(&mut self, button: mouse::Button) -> Task<Message> {
+        if self.capturing != Some(Capture::Talk) {
+            return Task::none();
+        }
+        let Some(key) = TalkKey::from_button(button) else {
+            return Task::none();
+        };
+        self.capturing = None;
+        self.set_talk_key(Some(key))
     }
 }

@@ -2,4 +2,5 @@
 
 pub mod about;
 pub mod hotkeys;
+pub mod talk;
 pub mod tray;
