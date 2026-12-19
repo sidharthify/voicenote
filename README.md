@@ -8,6 +8,19 @@
   <img src="docs/screenshot.png" alt="The voicenote window">
 </p>
 
+<p align="center">
+  <b>Download</b><br>
+  <a href="https://github.com/sidharthify/voicenote/releases/latest/download/voicenote-setup-x86_64.exe">Windows installer</a>
+  ·
+  <a href="https://github.com/sidharthify/voicenote/releases/latest/download/voicenote-portable-x86_64.exe">Windows portable</a>
+  ·
+  <a href="https://github.com/sidharthify/voicenote/releases/latest/download/voicenote-x86_64.AppImage">Linux AppImage</a>
+</p>
+
+<p align="center">
+  Windows needs <a href="https://vb-audio.com/Cable/">VB-Cable</a> installed first.
+</p>
+
 ## Overview
 > [!NOTE]
 > voicenote is still early. Everything below works, but expect rough edges and things moving around between releases.
