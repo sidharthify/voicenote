@@ -20,16 +20,29 @@ jobs:
       - run: cargo build --release --locked
 
       # libpipewire and libwayland have to match the running daemon and
-      # compositor, so the host's copies are used instead of bundled ones
+      # compositor, so the host's copies are used instead of bundled ones.
+      # the update information, the X-AppImage keys and the .zsync next to
+      # the AppImage let AppImageUpdate and AppImage managers find releases.
       - name: Pack AppImage
+        env:
+          LDAI_UPDATE_INFORMATION: gh-releases-zsync|sidharthify|voicenote|latest|voicenote-x86_64.AppImage.zsync
         run: |
           curl -fsSLo linuxdeploy https://github.com/linuxdeploy/linuxdeploy/releases/download/continuous/linuxdeploy-x86_64.AppImage
           chmod +x linuxdeploy
           cp assets/voicenote.svg io.github.sidharthify.voicenote.svg
+          desktop=io.github.sidharthify.voicenote.desktop
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+          cp assets/$desktop $desktop
+          printf '%s\n' \
+            "X-AppImage-Name=voicenote" \
+            "X-AppImage-Version=$version" \
+            "X-AppImage-Arch=x86_64" \
+            "X-AppImage-Homepage=https://github.com/sidharthify/voicenote" \
+            "X-AppImage-UpdateURL=https://github.com/sidharthify/voicenote" >> $desktop
           OUTPUT=voicenote-x86_64.AppImage ./linuxdeploy --appimage-extract-and-run \
             --appdir AppDir \
             --executable target/release/voicenote \
-            --desktop-file assets/io.github.sidharthify.voicenote.desktop \
+            --desktop-file $desktop \
             --icon-file io.github.sidharthify.voicenote.svg \
             --exclude-library 'libpipewire-0.3.so*' \
             --exclude-library 'libwayland-*' \
@@ -38,7 +51,9 @@ jobs:
       - uses: actions/upload-artifact@v4
         with:
           name: appimage
-          path: voicenote-x86_64.AppImage
+          path: |
+            voicenote-x86_64.AppImage
+            voicenote-x86_64.AppImage.zsync
 
   windows:
     runs-on: windows-latest
@@ -117,6 +132,7 @@ jobs:
             | sed 's/^- voicenote: /- /' > notes.md
           gh release create "$GITHUB_REF_NAME" \
             voicenote-x86_64.AppImage \
+            voicenote-x86_64.AppImage.zsync \
             voicenote-x86_64.flatpak \
             voicenote-portable-x86_64.exe \
             voicenote-setup-x86_64.exe \
