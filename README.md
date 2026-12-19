@@ -15,6 +15,8 @@
   <a href="https://github.com/sidharthify/voicenote/releases/latest/download/voicenote-portable-x86_64.exe">Windows portable</a>
   ·
   <a href="https://github.com/sidharthify/voicenote/releases/latest/download/voicenote-x86_64.AppImage">Linux AppImage</a>
+  ·
+  <a href="https://github.com/sidharthify/voicenote/releases/latest/download/voicenote-x86_64.flatpak">Linux Flatpak</a>
 </p>
 
 <p align="center">
@@ -145,6 +147,15 @@ chmod +x voicenote-x86_64.AppImage
 ```
 
 It's built on Ubuntu 24.04, so it needs a distro with glibc 2.39 or newer, which lines up with the ones that ship PipeWire 1.0 anyway. It uses your system's PipeWire and Wayland libraries instead of bundling its own, since those have to match what's actually running. Link import and text to speech need `yt-dlp` and `piper` installed on your system.
+
+Or grab the Flatpak from the same page and install it, which pulls the runtime from Flathub the first time:
+
+```sh
+flatpak install --user voicenote-x86_64.flatpak
+flatpak run io.github.sidharthify.voicenote
+```
+
+It comes with yt-dlp, so link import works out of the box, but text to speech isn't in it yet. It doesn't update on its own either (it's not on Flathub yet), so grab the new one when there's a release.
 
 With Nix:
 

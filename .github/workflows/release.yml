@@ -69,9 +69,38 @@ jobs:
             voicenote-portable-x86_64.exe
             voicenote-setup-x86_64.exe
 
+  flatpak:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update && sudo apt-get install -y flatpak flatpak-builder appstream
+
+      # yt-dlp breaks as sites change, so every release bundles the newest one
+      - name: Use latest yt-dlp
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          tag=$(gh api repos/yt-dlp/yt-dlp/releases/latest -q .tag_name)
+          sum=$(curl -fsSL "https://github.com/yt-dlp/yt-dlp/releases/download/$tag/SHA2-256SUMS" | awk '$2 == "yt-dlp" { print $1 }')
+          sed -i -e "s|releases/download/[^/]*/yt-dlp|releases/download/$tag/yt-dlp|" \
+            -e "s|sha256: .*|sha256: $sum|" flatpak/io.github.sidharthify.voicenote.yml
+
+      - name: Build bundle
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          flatpak-builder --user --install-deps-from=flathub --disable-rofiles-fuse \
+            --repo=repo build flatpak/io.github.sidharthify.voicenote.yml
+          flatpak build-bundle repo voicenote-x86_64.flatpak io.github.sidharthify.voicenote \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: flatpak
+          path: voicenote-x86_64.flatpak
+
   release:
     if: startsWith(github.ref, 'refs/tags/')
-    needs: [appimage, windows]
+    needs: [appimage, windows, flatpak]
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v4
@@ -88,6 +117,7 @@ jobs:
             | sed 's/^- voicenote: /- /' > notes.md
           gh release create "$GITHUB_REF_NAME" \
             voicenote-x86_64.AppImage \
+            voicenote-x86_64.flatpak \
             voicenote-portable-x86_64.exe \
             voicenote-setup-x86_64.exe \
             --title "$GITHUB_REF_NAME" --notes-file notes.md

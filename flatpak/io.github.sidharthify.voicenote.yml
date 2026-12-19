@@ -1,0 +1,57 @@
+# builds the .flatpak attached to each release. the build downloads crates
+# itself, so it's for our own releases and not for flathub.
+id: io.github.sidharthify.voicenote
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+sdk-extensions:
+  - org.freedesktop.Sdk.Extension.rust-stable
+  - org.freedesktop.Sdk.Extension.llvm23
+command: voicenote
+
+finish-args:
+  - --share=ipc
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --device=dri
+  # link import and the contributor list in settings
+  - --share=network
+  # makes the virtual mic and links the real mic into it
+  - --filesystem=xdg-run/pipewire-0
+  # sounds dropped onto the window are read from where they are
+  - --filesystem=xdg-music:ro
+  - --filesystem=xdg-download:ro
+  - --talk-name=org.kde.StatusNotifierWatcher
+
+modules:
+  - name: yt-dlp
+    buildsystem: simple
+    build-commands:
+      - install -Dm755 yt-dlp -t /app/bin
+    sources:
+      - type: file
+        url: https://github.com/yt-dlp/yt-dlp/releases/download/2026.12.12/yt-dlp
+        sha256: 64dc23fcd1838b1c085d20b4e60c63add7d8847f93348f58f28dc91ddf9a07cf
+
+  - name: voicenote
+    buildsystem: simple
+    build-options:
+      append-path: /usr/lib/sdk/rust-stable/bin:/usr/lib/sdk/llvm23/bin
+      prepend-ld-library-path: /usr/lib/sdk/llvm23/lib
+      build-args:
+        - --share=network
+      env:
+        LIBCLANG_PATH: /usr/lib/sdk/llvm23/lib
+        CARGO_HOME: /run/build/voicenote/cargo
+    build-commands:
+      - cargo build --release --locked
+      - install -Dm755 target/release/voicenote -t /app/bin
+      - install -Dm644 assets/io.github.sidharthify.voicenote.desktop -t /app/share/applications
+      - install -Dm644 assets/io.github.sidharthify.voicenote.metainfo.xml -t /app/share/metainfo
+      - install -Dm644 assets/voicenote.svg /app/share/icons/hicolor/scalable/apps/io.github.sidharthify.voicenote.svg
+    sources:
+      - type: dir
+        path: ..
+        skip:
+          - target
+          - result
