@@ -355,7 +355,7 @@ fn added(
                 graph.nodes.insert(global.id, node);
             }
         }
-        ObjectType::Port if props.get("port.monitor") != Some("true") => {
+        ObjectType::Port => {
             let node = props.get("node.id").and_then(|id| id.parse().ok());
             let channel = props.get("audio.channel");
             if let (Some(node), Some(channel)) = (node, channel) {
