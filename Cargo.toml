@@ -34,6 +34,10 @@ zbus = { version = "5", default-features = false, features = ["async-io", "block
 cpal = "0.18"
 interprocess = "2"
 tray-icon = "0.28"
+windows-sys = { version = "0.61", features = [
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
 
 [build-dependencies]
 embed-resource = "3"

@@ -9,16 +9,9 @@ use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use iced::futures::StreamExt;
 use iced::futures::executor::block_on;
 
+use super::Event;
 use crate::APP_ID;
 use crate::board::{Input, TalkKey};
-
-#[derive(Clone, Debug)]
-pub enum Event {
-    // the portal hands this out once it's allowed, so the next start skips
-    // the dialog.
-    Allowed(Option<String>),
-    Failed(String),
-}
 
 pub struct Talk(UnboundedSender<bool>);
 
