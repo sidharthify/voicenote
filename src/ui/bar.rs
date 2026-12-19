@@ -206,18 +206,30 @@ pub fn status_bar<'a>(
                 .padding([3, 8])
                 .style(theme::pick),
             space().width(Length::Fill),
-            text(if effect == Effect::None {
-                "Set default input as voicenote"
-            } else {
-                "With an effect on, your mic runs through voicenote, about 20 ms later"
-            })
-            .size(SMALL)
-            .font(fonts.regular)
-            .style(theme::text(Tone::Muted)),
+            text(mic_hint(effect))
+                .size(SMALL)
+                .font(fonts.regular)
+                .style(theme::text(Tone::Muted)),
         ]
         .spacing(8)
         .padding([8.0, PADDING])
         .align_y(Alignment::Center),
     ]
     .into()
+}
+
+#[cfg(target_os = "linux")]
+fn mic_hint(effect: Effect) -> &'static str {
+    if effect == Effect::None {
+        "Set default input as voicenote"
+    } else {
+        "With an effect on, your mic runs through voicenote, about 20 ms later"
+    }
+}
+
+// windows always runs the mic through voicenote, so an effect changes nothing
+// about where the voice app should listen.
+#[cfg(windows)]
+fn mic_hint(_effect: Effect) -> &'static str {
+    "Set default input as CABLE Output"
 }
