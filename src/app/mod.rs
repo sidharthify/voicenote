@@ -239,12 +239,18 @@ struct LinkState {
     error: Option<String>,
 }
 
+// why the engine didn't start, and a link to what's missing when that's why.
+struct Failed {
+    text: String,
+    get: Option<(String, &'static str)>,
+}
+
 pub struct App {
     config_path: PathBuf,
     board: Board,
     audio: HashMap<u64, Audio>,
     playing: HashMap<u64, Playing>,
-    engine: Result<Engine, String>,
+    engine: Result<Engine, Failed>,
     mic: Option<String>,
     mics: Mics,
     effect: Effect,
@@ -396,11 +402,15 @@ impl App {
             self.window.width < COMPACT_WIDTH,
             fonts,
         ));
-        if let Err(error) = &self.engine {
-            let text = format!("Sounds won't play. {error}");
+        if let Err(failed) = &self.engine {
+            let text = format!("Sounds won't play. {}", failed.text);
+            let get = failed
+                .get
+                .as_ref()
+                .map(|(label, url)| (label.as_str(), Message::Open((*url).into())));
             layout = layout.push(ui::banner(
                 text,
-                Some(("Retry", Message::Retry)),
+                get.into_iter().chain([("Retry", Message::Retry)]),
                 None,
                 fonts,
             ));

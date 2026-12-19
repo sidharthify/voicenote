@@ -17,12 +17,15 @@ use super::effects::Effect;
 use super::mixer::Mixer;
 use super::replay::Replay;
 use super::voice::MicIn;
-use super::{Command, Mics, Source};
+use super::{Command, Mics, Missing, Source};
 
 // windows can't make a virtual mic without a signed driver, so voicenote
 // plays into vb-cable and the voice app listens to the cable's other end.
 const CABLE: &str = "CABLE Input";
-pub const CABLE_URL: &str = "https://vb-audio.com/Cable/";
+const VB_CABLE: Missing = Missing {
+    name: "VB-Cable",
+    url: "https://vb-audio.com/Cable/",
+};
 const MOST_FRAMES: usize = 8192;
 const MIC_QUEUE: usize = MOST_FRAMES * CHANNELS * 4;
 const POLL: Duration = Duration::from_secs(2);
@@ -116,7 +119,7 @@ fn run(
     let cable = host
         .output_devices()?
         .find(|device| name(device).contains(CABLE))
-        .with_context(|| format!("VB-Cable isn't installed. Get it from {CABLE_URL}"))?;
+        .ok_or(VB_CABLE)?;
     let (mic_in, mic_out) = RingBuffer::new(MIC_QUEUE);
     let to_mic = Arc::new(Mutex::new(Output {
         mixer: Mixer::new(),

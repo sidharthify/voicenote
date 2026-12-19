@@ -132,11 +132,11 @@ fn volume<'a>(
 
 pub fn banner<'a>(
     message: String,
-    action: Option<(&'a str, Message)>,
+    actions: impl IntoIterator<Item = (&'a str, Message)>,
     close: Option<Message>,
     fonts: Fonts,
 ) -> Element<'a, Message> {
-    let action = action.map(|(label, message)| {
+    let actions = actions.into_iter().map(|(label, message)| {
         button(text(label).size(BODY).font(fonts.medium))
             .padding([6, 12])
             .style(theme::tonal)
@@ -156,7 +156,7 @@ pub fn banner<'a>(
             .font(fonts.regular)
             .width(Length::Fill),
     ]
-    .extend(action)
+    .extend(actions)
     .extend(close)
     .spacing(8)
     .padding([8.0, PADDING])

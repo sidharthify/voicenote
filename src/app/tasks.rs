@@ -7,12 +7,12 @@ use anyhow::{Context, Result};
 use iced::futures::channel::oneshot;
 use iced::{Task, font};
 
-use super::{AUDIO, Audio, Message};
+use super::{AUDIO, Audio, Failed, Message};
 use crate::board::Clip;
 use crate::desktop::tray;
 use crate::engine::clip::{self, CHANNELS, RATE};
 use crate::engine::effects::Effect;
-use crate::engine::{Engine, Output};
+use crate::engine::{Engine, Missing, Output};
 use crate::ui::theme::DEFAULT_FAMILY;
 
 pub(super) fn start_tray() -> (Option<tray::Running>, Task<Message>) {
@@ -27,7 +27,7 @@ pub(super) fn start_engine(
     monitor_volume: f32,
     mic: Option<String>,
     effect: Effect,
-) -> (Result<Engine, String>, Task<Message>) {
+) -> (Result<Engine, Failed>, Task<Message>) {
     match Engine::start(mic) {
         Ok((mut engine, mics)) => {
             engine.set_volume(Output::Mic, mic_volume);
@@ -35,7 +35,13 @@ pub(super) fn start_engine(
             engine.set_effect(effect);
             (Ok(engine), Task::run(mics, Message::Mics))
         }
-        Err(error) => (Err(format!("{error:#}")), Task::none()),
+        Err(error) => {
+            let get = error
+                .downcast_ref::<Missing>()
+                .map(|missing| (format!("Get {}", missing.name), missing.url));
+            let text = format!("{error:#}");
+            (Err(Failed { text, get }), Task::none())
+        }
     }
 }
 
