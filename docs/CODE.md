@@ -44,10 +44,13 @@ Everything that touches audio, and the only part with platform code in it.
 - `effects.rs` has the voice effects, all of them with their buffers allocated once
 - `edit.rs` is the editor's model, the kept part and fades, rendering them out and the waveform peaks
 - `replay.rs` is the 40 second ring buffer, written from the capture callback with atomics so the UI can copy it out any time
+- `voice.rs` mixes the real mic, with its effect, into the stream that goes to the mic
 - `pipewire.rs` is the Linux backend, the virtual mic, the links, the streams and the replay and mic captures
+- `wasapi.rs` is the Windows backend over cpal, playing into VB-Cable and following device changes
+- `convert.rs` brings Windows captures, whatever their rate and channels, to 48 kHz stereo
 - `mod.rs` has the `Engine` handle the UI talks to
 
-A Windows or macOS port would add its own backend next to `pipewire.rs` and feed the same mixer, everything else in here is already platform free.
+A macOS port would add its own backend next to those two and feed the same mixer, everything else in here is already platform free.
 
 ## `board/`
 
@@ -55,7 +58,7 @@ What the user edits and what gets saved. `mod.rs` has the pads with undo, `confi
 
 ## `desktop/`
 
-Talking to the desktop. The GlobalShortcuts portal and the X11 fallback are in `hotkeys.rs`, the RemoteDesktop portal for push-to-talk in `talk.rs`, the tray in `tray.rs`, the D-Bus interface and the CLI in `control.rs`, and the GitHub contributor list for settings in `about.rs`.
+Talking to the desktop. Each piece is a folder with a file per platform and the shared parts in its `mod.rs`. `hotkeys/` has the GlobalShortcuts portal and the key grabbing that X11 and Windows share, `talk/` presses the push-to-talk key through the RemoteDesktop portal or SendInput, `tray/` is the StatusNotifierItem tray and the Windows one, and `control/` is the CLI with D-Bus or a named pipe under it. The GitHub contributor list for settings is in `about.rs`.
 
 ## `tools/`
 
