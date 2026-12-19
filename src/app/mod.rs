@@ -96,6 +96,7 @@ fn window_settings(size: Size) -> window::Settings {
         size,
         min_size: Some(Size::new(560.0, 380.0)),
         exit_on_close_request: false,
+        #[cfg(target_os = "linux")]
         platform_specific: window::settings::PlatformSpecific {
             application_id: crate::APP_ID.into(),
             ..Default::default()

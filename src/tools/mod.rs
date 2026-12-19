@@ -11,8 +11,13 @@ pub mod download;
 pub mod speech;
 
 fn on_path(program: &str) -> bool {
-    env::var_os("PATH")
-        .is_some_and(|path| env::split_paths(&path).any(|dir| dir.join(program).is_file()))
+    env::var_os("PATH").is_some_and(|path| {
+        env::split_paths(&path).any(|dir| {
+            dir.join(program)
+                .with_extension(env::consts::EXE_EXTENSION)
+                .is_file()
+        })
+    })
 }
 
 fn missing(program: &str, error: io::Error) -> anyhow::Error {
