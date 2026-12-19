@@ -22,6 +22,9 @@ fn on_path(program: &str) -> bool {
 
 fn missing(program: &str, error: io::Error) -> anyhow::Error {
     match error.kind() {
+        io::ErrorKind::NotFound if crate::in_flatpak() => {
+            anyhow!("{program} isn't included in the Flatpak")
+        }
         io::ErrorKind::NotFound => anyhow!("{program} isn't installed"),
         _ => error.into(),
     }

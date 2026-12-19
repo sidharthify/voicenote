@@ -10,3 +10,8 @@ mod ui;
 pub use desktop::control::cli;
 
 pub const APP_ID: &str = "io.github.sidharthify.voicenote";
+
+// flatpak puts this file at the root of every sandbox it starts.
+fn in_flatpak() -> bool {
+    std::path::Path::new("/.flatpak-info").exists()
+}

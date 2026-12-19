@@ -77,13 +77,15 @@ impl Drop for Running {
 }
 
 // fails when the desktop has no tray host, so the caller can fall back to
-// quitting on close instead of leaving an invisible app running.
+// quitting on close instead of leaving an invisible app running. a sandbox
+// can't own the extra bus name ksni wants, and hosts find it without one.
 pub fn start() -> anyhow::Result<(Running, UnboundedReceiver<Action>)> {
     let (actions, receiver) = unbounded();
     let handle = Tray {
         actions,
         icons: icons(),
     }
+    .disable_dbus_name(crate::in_flatpak())
     .spawn()?;
     Ok((Running(handle), receiver))
 }
