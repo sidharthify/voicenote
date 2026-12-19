@@ -1,0 +1,75 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.sidharthify.voicenote</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-3.0-or-later</project_license>
+
+  <name>voicenote</name>
+  <summary>Play sounds into your microphone</summary>
+  <developer id="io.github.sidharthify">
+    <name>sidharthify</name>
+  </developer>
+
+  <description>
+    <p>
+      voicenote is a soundboard. It adds a microphone called voicenote to PipeWire, and whatever you play on the board goes out to your call, game or Discord server while you hear it in your own headphones too. Your real mic is linked straight into it, so your voice doesn't pick up any extra latency.
+    </p>
+    <p>What it does:</p>
+    <ul>
+      <li>A board of pads, filled from files, drag and drop or a link through yt-dlp</li>
+      <li>Every clip's loudness is measured once, so quiet and loud clips play at about the same level</li>
+      <li>Global hotkeys per pad, and holding your push-to-talk key while a sound plays</li>
+      <li>An editor to trim and fade a clip before it becomes a pad</li>
+      <li>Instant replay, which saves the last 40 seconds of desktop audio as a pad</li>
+      <li>Voice effects for your mic, a tray icon and a command line</li>
+    </ul>
+    <p>
+      Text to speech isn't part of the Flatpak yet.
+    </p>
+  </description>
+
+  <launchable type="desktop-id">io.github.sidharthify.voicenote.desktop</launchable>
+
+  <url type="homepage">https://github.com/sidharthify/voicenote</url>
+  <url type="bugtracker">https://github.com/sidharthify/voicenote/issues</url>
+  <url type="vcs-browser">https://github.com/sidharthify/voicenote</url>
+
+  <screenshots>
+    <screenshot type="default">
+      <image>https://raw.githubusercontent.com/sidharthify/voicenote/v0.2.0/docs/screenshots/board-dark.png</image>
+      <caption>A board of sounds with one playing</caption>
+    </screenshot>
+    <screenshot>
+      <image>https://raw.githubusercontent.com/sidharthify/voicenote/v0.2.0/docs/screenshots/board-light.png</image>
+      <caption>The same board in the light theme</caption>
+    </screenshot>
+  </screenshots>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#cba6f7</color>
+    <color type="primary" scheme_preference="dark">#1e1e2e</color>
+  </branding>
+
+  <content_rating type="oars-1.1" />
+
+  <requires>
+    <display_length compare="ge">560</display_length>
+  </requires>
+  <supports>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </supports>
+
+  <releases>
+    <release version="0.2.0" date="2026-12-19">
+      <description>
+        <p>Windows support, virtual sources like Easy Effects work as the mic, and long pad names stay inside their pad.</p>
+      </description>
+    </release>
+    <release version="0.1.0" date="2026-12-19">
+      <description>
+        <p>First release.</p>
+      </description>
+    </release>
+  </releases>
+</component>

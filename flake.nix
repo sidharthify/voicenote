@@ -33,6 +33,7 @@
         nativeBuildInputs = nativeBuildInputs ++ [ pkgs.makeWrapper ];
         postInstall = ''
           install -Dm644 assets/io.github.sidharthify.voicenote.desktop -t $out/share/applications
+          install -Dm644 assets/io.github.sidharthify.voicenote.metainfo.xml -t $out/share/metainfo
           install -Dm644 assets/voicenote.svg $out/share/icons/hicolor/scalable/apps/io.github.sidharthify.voicenote.svg
         '';
         postFixup = ''
