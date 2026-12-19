@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use iced::widget::text::Wrapping;
 use iced::widget::{
     Column, Row, button, column, container, mouse_area, row, scrollable, space, stack, text,
 };
@@ -10,6 +11,8 @@ use crate::app::Message;
 use crate::board::Clip;
 use crate::engine::Mode;
 use crate::ui::theme::{self, Fonts, PadState, Tone};
+
+const NAME_LINE: f32 = 1.3;
 
 pub fn columns(width: f32) -> usize {
     (((width - 2.0 * PADDING + GAP) / (PAD_WIDTH + GAP)) as usize).max(1)
@@ -68,7 +71,15 @@ impl<'a> Pad<'a> {
         let fonts = self.fonts;
         let playing = self.progress.is_some();
         let ready = matches!(self.status, Status::Ready { .. });
-        let name = text(&self.clip.name).size(NAME).font(fonts.medium);
+        // long names stop at two lines and a long footer is cut short, so
+        // everything stays on the pad.
+        let name = text(&self.clip.name)
+            .size(NAME)
+            .line_height(NAME_LINE)
+            .font(fonts.medium);
+        let name = container(name)
+            .height(2.0 * NAME as f32 * NAME_LINE)
+            .clip(true);
         let (meta, tone) = match self.status {
             Status::Ready { seconds } => (meta(seconds, self.clip.mode), Tone::Muted),
             Status::Loading => ("Loading".to_owned(), Tone::Muted),
@@ -76,25 +87,24 @@ impl<'a> Pad<'a> {
             Status::Broken => ("Can't play this file".to_owned(), Tone::Danger),
         };
         let play_tone = if playing { Tone::Accent } else { Tone::Muted };
-        let footer = row![
-            text(meta)
-                .size(SMALL)
-                .font(fonts.regular)
-                .style(theme::text(tone)),
-            space().width(Length::Fill),
-        ]
-        .spacing(8)
-        .extend(ready.then(|| {
-            match &self.hotkey {
-                Some(hotkey) => text(hotkey.clone())
-                    .size(SMALL)
-                    .font(fonts.medium)
-                    .style(theme::text(play_tone))
-                    .into(),
-                None => icon(Icon::Play, 14.0, play_tone),
-            }
-        }))
-        .align_y(Alignment::Center);
+        let meta = text(meta)
+            .size(SMALL)
+            .font(fonts.regular)
+            .wrapping(Wrapping::None)
+            .style(theme::text(tone));
+        let footer = row![container(meta).width(Length::Fill).clip(true)]
+            .spacing(8)
+            .extend(ready.then(|| {
+                match &self.hotkey {
+                    Some(hotkey) => text(hotkey.clone())
+                        .size(SMALL)
+                        .font(fonts.medium)
+                        .style(theme::text(play_tone))
+                        .into(),
+                    None => icon(Icon::Play, 14.0, play_tone),
+                }
+            }))
+            .align_y(Alignment::Center);
         let content = column![name, space().height(Length::Fill), footer].padding(12);
         let body = stack![]
             .extend(self.progress.map(progress))
@@ -138,7 +148,7 @@ fn meta(seconds: f32, mode: Mode) -> String {
         .into_iter()
         .flatten()
         .collect::<Vec<_>>()
-        .join("  ·  ")
+        .join(" · ")
 }
 
 fn progress<'a>(progress: f32) -> Element<'a, Message> {
