@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::Result;
 use iced::Task;
@@ -9,7 +8,7 @@ use iced::widget::operation;
 
 use super::tasks::{free_path, off_thread};
 use super::{App, Message, Playing, seconds};
-use crate::engine::clip;
+use crate::engine::clip::{self, Samples};
 use crate::engine::{Command, Mode, Span};
 use crate::tools::speech::{self, Event};
 use crate::ui::{self, Busy};
@@ -27,7 +26,7 @@ pub struct SpeechState {
 
 #[derive(Clone, Debug)]
 pub enum Spoken {
-    Ready(Arc<[f32]>, f32),
+    Ready(Samples, f32),
     Saved(PathBuf),
 }
 

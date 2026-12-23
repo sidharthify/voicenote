@@ -1,8 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::sync::Arc;
-
-use super::clip::RATE;
+use super::clip::{RATE, Samples, to_f32};
 use super::{Command, Mode, Span};
 
 const MAX_VOICES: usize = 32;
@@ -19,7 +17,7 @@ pub struct Mixer {
 // positions and spans count frames, one left and right sample pair each.
 struct Voice {
     id: u64,
-    samples: Arc<[f32]>,
+    samples: Samples,
     gain: f32,
     span: Span,
     position: usize,
@@ -65,7 +63,7 @@ impl Mixer {
     }
 
     // hold plays like restart here. the ui sends a stop when the key is let go.
-    fn play(&mut self, id: u64, samples: Arc<[f32]>, gain: f32, mode: Mode, span: Span) {
+    fn play(&mut self, id: u64, samples: Samples, gain: f32, mode: Mode, span: Span) {
         let playing = self
             .voices
             .iter()
@@ -127,8 +125,8 @@ impl Voice {
                 *frames_left -= 1;
             }
             let gain = self.gain * envelope(self.span, end, start + index, self.fade);
-            *out_left += left * gain;
-            *out_right += right * gain;
+            *out_left += to_f32(*left) * gain;
+            *out_right += to_f32(*right) * gain;
         }
         self.position += count;
     }
@@ -159,14 +157,15 @@ fn ramp(frames: usize, length: usize) -> f32 {
 mod tests {
     use super::*;
     use crate::engine::Span;
+    use crate::engine::clip::to_i16;
 
     const BLOCK: usize = 256;
 
-    fn clip(frames: usize) -> Arc<[f32]> {
-        vec![0.5; frames * 2].into()
+    fn clip(frames: usize) -> Samples {
+        vec![to_i16(0.5); frames * 2].into()
     }
 
-    fn play(mixer: &mut Mixer, id: u64, samples: &Arc<[f32]>, mode: Mode) {
+    fn play(mixer: &mut Mixer, id: u64, samples: &Samples, mode: Mode) {
         mixer.apply(Command::Play {
             id,
             samples: samples.clone(),
@@ -176,7 +175,7 @@ mod tests {
         });
     }
 
-    fn play_span(mixer: &mut Mixer, samples: &Arc<[f32]>, span: Span) {
+    fn play_span(mixer: &mut Mixer, samples: &Samples, span: Span) {
         mixer.apply(Command::Play {
             id: 1,
             samples: samples.clone(),
@@ -301,14 +300,15 @@ mod tests {
     #[test]
     fn trim_plays_only_the_span() {
         let mut mixer = Mixer::new();
-        let samples: Arc<[f32]> = (0..BLOCK * 2).flat_map(|frame| [frame as f32; 2]).collect();
+        let samples: Samples = (0..BLOCK as i16 * 2)
+            .flat_map(|frame| [frame * 32; 2])
+            .collect();
         let span = Span {
             start: 10,
             end: 20,
             ..Span::whole(BLOCK)
         };
         play_span(&mut mixer, &samples, span);
-        mixer.apply(Command::SetVolume(1.0 / 1024.0));
         let out = block(&mut mixer);
         assert_eq!(out[0], 10.0 / 1024.0);
         assert_eq!(out[2 * 9], 19.0 / 1024.0);

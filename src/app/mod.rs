@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use anyhow::Result;
@@ -20,7 +20,7 @@ use crate::desktop::control::{self, Names, Request, Serve};
 use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::talk::{self as push_to_talk, Talk};
 use crate::desktop::{about, tray};
-use crate::engine::clip::{CHANNELS, RATE};
+use crate::engine::clip::{CHANNELS, RATE, Samples};
 use crate::engine::edit::Edge;
 use crate::engine::effects::Effect;
 use crate::engine::{Engine, Mics, Mode, Output};
@@ -107,7 +107,7 @@ fn window_settings(size: Size) -> window::Settings {
 
 #[derive(Clone, Debug)]
 pub enum Audio {
-    Ready(Arc<[f32]>),
+    Ready(Samples),
     Missing,
     Broken,
 }
@@ -595,6 +595,6 @@ impl App {
     }
 }
 
-fn seconds(samples: &[f32]) -> f32 {
+fn seconds(samples: &[i16]) -> f32 {
     samples.len() as f32 / (CHANNELS as f32 * RATE as f32)
 }

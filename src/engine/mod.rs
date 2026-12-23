@@ -75,7 +75,7 @@ impl Span {
 pub enum Command {
     Play {
         id: u64,
-        samples: Arc<[f32]>,
+        samples: clip::Samples,
         gain: f32,
         mode: Mode,
         span: Span,
@@ -128,7 +128,7 @@ pub enum Output {
 
 pub struct Engine {
     queues: [Producer<Command>; 2],
-    held: Vec<Arc<[f32]>>,
+    held: Vec<clip::Samples>,
     backend: Backend,
     replay: Arc<replay::Replay>,
     effects: Producer<effects::Effect>,
@@ -169,7 +169,7 @@ impl Engine {
     }
 
     // the last 40 seconds of desktop audio as interleaved stereo.
-    pub fn replay(&self) -> Vec<f32> {
+    pub fn replay(&self) -> Vec<i16> {
         self.replay.snapshot()
     }
 

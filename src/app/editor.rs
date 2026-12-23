@@ -1,14 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 
 use anyhow::Result;
 use iced::Task;
 
 use super::tasks::{free_path, load, off_thread, write_wav};
 use super::{App, Audio, Message, Playing};
-use crate::engine::clip;
+use crate::engine::clip::{self, Samples};
 use crate::engine::edit::{Edge, Edit, peaks};
 use crate::engine::{Command, Mode};
 
@@ -32,7 +31,7 @@ pub enum Save {
 pub struct EditorState {
     pub origin: Origin,
     pub name: String,
-    pub samples: Arc<[f32]>,
+    pub samples: Samples,
     pub gain: f32,
     pub peaks: Vec<f32>,
     pub edit: Edit,
@@ -41,7 +40,7 @@ pub struct EditorState {
 }
 
 impl EditorState {
-    fn new(origin: Origin, name: String, samples: Arc<[f32]>, gain: f32) -> Self {
+    fn new(origin: Origin, name: String, samples: Samples, gain: f32) -> Self {
         Self {
             origin,
             name,
@@ -56,7 +55,7 @@ impl EditorState {
 }
 
 // a downloaded file, decoded and measured so it can be edited.
-pub type Loaded = Result<(PathBuf, Arc<[f32]>, f32), String>;
+pub type Loaded = Result<(PathBuf, Samples, f32), String>;
 
 pub fn load_download(path: PathBuf) -> Task<Message> {
     let work = move || {
@@ -207,7 +206,7 @@ impl App {
     }
 }
 
-fn write_edit(dir: &Path, name: &str, samples: &[f32]) -> Result<PathBuf> {
+fn write_edit(dir: &Path, name: &str, samples: &[i16]) -> Result<PathBuf> {
     let path = free_path(dir, name)?;
     write_wav(&path, samples)?;
     Ok(path)

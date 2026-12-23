@@ -19,6 +19,7 @@ pub const RATE: u32 = 48_000;
 pub const CHANNELS: usize = 2;
 
 const TARGET_LUFS: f64 = -16.0;
+const FULL_SCALE: f32 = 32768.0;
 
 // symphonia has no opus decoder of its own, so libopus fills in.
 static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
@@ -28,20 +29,29 @@ static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
     codecs
 });
 
-// clips are kept as interleaved stereo at the graph rate, so a mixer only
-// ever copies samples and never converts anything in the audio callback.
-pub fn decode(path: &Path) -> Result<Arc<[f32]>> {
-    let (samples, channels, rate) =
-        read(path).with_context(|| format!("can't decode {}", path.display()))?;
-    let stereo = to_stereo(&samples, channels);
-    Ok(resample(stereo, rate)?.into())
+// clips are kept as interleaved stereo at the graph rate, so a mixer never
+// resamples anything in the audio callback. 16 bits take half the memory of
+// floats, and nobody can tell them apart in a call.
+pub type Samples = Arc<[i16]>;
+
+pub fn to_i16(sample: f32) -> i16 {
+    (sample * FULL_SCALE).round() as i16
+}
+
+pub fn to_f32(sample: i16) -> f32 {
+    f32::from(sample) / FULL_SCALE
+}
+
+pub fn decode(path: &Path) -> Result<Samples> {
+    let samples = read(path).with_context(|| format!("can't decode {}", path.display()))?;
+    Ok(samples.into())
 }
 
 // the gain that brings a clip to the target loudness, measured once on
 // import. boosting a quiet clip stops short of clipping its loudest sample.
-pub fn gain(samples: &[f32]) -> Result<f32> {
+pub fn gain(samples: &[i16]) -> Result<f32> {
     let mut meter = EbuR128::new(CHANNELS as u32, RATE, Mode::I | Mode::SAMPLE_PEAK)?;
-    meter.add_frames_f32(samples)?;
+    meter.add_frames_i16(samples)?;
     let loudness = meter.loudness_global()?;
     let peak = meter.sample_peak(0)?.max(meter.sample_peak(1)?);
     if !loudness.is_finite() || peak == 0.0 {
@@ -51,7 +61,7 @@ pub fn gain(samples: &[f32]) -> Result<f32> {
     Ok(gain as f32)
 }
 
-fn read(path: &Path) -> Result<(Vec<f32>, usize, u32)> {
+fn read(path: &Path) -> Result<Vec<i16>> {
     let stream = MediaSourceStream::new(Box::new(File::open(path)?), Default::default());
     let mut hint = Hint::new();
     if let Some(extension) = path.extension().and_then(|e| e.to_str()) {
@@ -74,9 +84,8 @@ fn read(path: &Path) -> Result<(Vec<f32>, usize, u32)> {
         .context("no audio track")?;
     let mut decoder = CODECS.make_audio_decoder(params, &Default::default())?;
 
+    let mut collector: Option<Collector> = None;
     let mut samples = Vec::new();
-    let mut packet_samples = Vec::new();
-    let mut spec = None;
     while let Some(packet) = format.next_packet()? {
         if packet.track_id != track_id {
             continue;
@@ -86,35 +95,94 @@ fn read(path: &Path) -> Result<(Vec<f32>, usize, u32)> {
             Err(Error::DecodeError(_)) => continue,
             Err(error) => return Err(error.into()),
         };
-        spec = Some((buffer.spec().channels().count(), buffer.spec().rate()));
-        buffer.copy_to_vec_interleaved(&mut packet_samples);
-        samples.extend_from_slice(&packet_samples);
+        let channels = buffer.spec().channels().count();
+        let rate = buffer.spec().rate();
+        buffer.copy_to_vec_interleaved(&mut samples);
+        let collector = match &mut collector {
+            Some(collector) => collector,
+            None => collector.insert(Collector::new(rate)?),
+        };
+        collector.push(&samples, channels)?;
     }
-    let (channels, rate) = spec.context("no audio in file")?;
-    Ok((samples, channels, rate))
+    collector.context("no audio in file")?.finish()
 }
 
-fn to_stereo(samples: &[f32], channels: usize) -> Vec<f32> {
-    samples
-        .chunks_exact(channels)
-        .flat_map(|frame| [frame[0], *frame.get(1).unwrap_or(&frame[0])])
-        .collect()
+// gathers a clip while it decodes. each packet is resampled and stored right
+// away, so a long file never sits in memory as floats.
+struct Collector {
+    resampler: Option<Fft<f32>>,
+    pending: Vec<f32>,
+    received: usize,
+    skip: usize,
+    samples: Vec<i16>,
 }
 
-fn resample(stereo: Vec<f32>, rate: u32) -> Result<Vec<f32>> {
-    if rate == RATE {
-        return Ok(stereo);
+impl Collector {
+    fn new(rate: u32) -> Result<Self> {
+        let resampler = (rate != RATE)
+            .then(|| {
+                Fft::new(
+                    rate as usize,
+                    RATE as usize,
+                    1024,
+                    CHANNELS,
+                    FixedSync::Input,
+                )
+            })
+            .transpose()?;
+        Ok(Self {
+            skip: resampler.as_ref().map_or(0, Resampler::output_delay) * CHANNELS,
+            resampler,
+            pending: Vec::new(),
+            received: 0,
+            samples: Vec::new(),
+        })
     }
-    let frames = stereo.len() / CHANNELS;
-    let input = InterleavedSlice::new(&stereo, CHANNELS, frames)?;
-    let mut resampler = Fft::<f32>::new(
-        rate as usize,
-        RATE as usize,
-        1024,
-        CHANNELS,
-        FixedSync::Input,
-    )?;
-    Ok(resampler.process_all(&input, frames, None)?.take_data())
+
+    fn push(&mut self, packet: &[f32], channels: usize) -> Result<()> {
+        let stereo = packet
+            .chunks_exact(channels)
+            .flat_map(|frame| [frame[0], *frame.get(1).unwrap_or(&frame[0])]);
+        let Some(resampler) = &self.resampler else {
+            self.samples.extend(stereo.map(to_i16));
+            return Ok(());
+        };
+        self.pending.extend(stereo);
+        self.received += packet.len() / channels;
+        let chunk = resampler.input_frames_next() * CHANNELS;
+        while self.pending.len() >= chunk {
+            self.resample(chunk)?;
+        }
+        Ok(())
+    }
+
+    // the resampler holds on to the end of the clip until silence pushes it out.
+    fn finish(mut self) -> Result<Vec<i16>> {
+        if let Some(resampler) = &self.resampler {
+            let chunk = resampler.input_frames_next() * CHANNELS;
+            let frames = (self.received as f64 * resampler.resample_ratio()).ceil() as usize;
+            while self.samples.len() < frames * CHANNELS {
+                self.pending.resize(chunk, 0.0);
+                self.resample(chunk)?;
+            }
+            self.samples.truncate(frames * CHANNELS);
+        }
+        Ok(self.samples)
+    }
+
+    fn resample(&mut self, chunk: usize) -> Result<()> {
+        let Some(resampler) = &mut self.resampler else {
+            return Ok(());
+        };
+        let input = InterleavedSlice::new(&self.pending[..chunk], CHANNELS, chunk / CHANNELS)?;
+        let output = resampler.process(&input, None)?.take_data();
+        self.pending.drain(..chunk);
+        let skipped = self.skip.min(output.len());
+        self.skip -= skipped;
+        self.samples
+            .extend(output[skipped..].iter().copied().map(to_i16));
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -142,9 +210,9 @@ mod tests {
         path
     }
 
-    fn loudness(samples: &[f32]) -> f64 {
+    fn loudness(samples: &[i16]) -> f64 {
         let mut meter = EbuR128::new(2, RATE, Mode::I).unwrap();
-        meter.add_frames_f32(samples).unwrap();
+        meter.add_frames_i16(samples).unwrap();
         meter.loudness_global().unwrap()
     }
 
@@ -163,6 +231,26 @@ mod tests {
     }
 
     #[test]
+    fn resampling_keeps_the_sound_in_place() {
+        let samples = decode(&sine_wav("place", 2, 44_100, 0.5)).unwrap();
+        for (index, frame) in samples
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .enumerate()
+            .skip(2000)
+            .take(40_000)
+        {
+            let expected = 0.5 * (TAU * 1000.0 * index as f32 / RATE as f32).sin();
+            let sample = to_f32(frame[0]);
+            assert!(
+                (sample - expected).abs() < 0.01,
+                "{sample} at {index}, not {expected}"
+            );
+        }
+    }
+
+    #[test]
     fn stereo_48k_is_untouched() {
         let samples = decode(&sine_wav("stereo", 2, RATE, 0.5)).unwrap();
         assert_eq!(samples.len(), RATE as usize * CHANNELS);
@@ -176,7 +264,10 @@ mod tests {
                 let samples = decode(&sine_wav(&format!("level-{amplitude}"), 2, RATE, amplitude));
                 let samples = samples.unwrap();
                 let gain = gain(&samples).unwrap();
-                let scaled: Vec<f32> = samples.iter().map(|sample| sample * gain).collect();
+                let scaled: Vec<i16> = samples
+                    .iter()
+                    .map(|&sample| to_i16(to_f32(sample) * gain))
+                    .collect();
                 loudness(&scaled)
             })
             .collect();
@@ -187,15 +278,19 @@ mod tests {
     #[test]
     fn gain_never_clips() {
         let mut samples = decode(&sine_wav("spike", 2, RATE, 0.01)).unwrap().to_vec();
-        samples[1000] = 0.9;
+        samples[1000] = to_i16(0.9);
         let gain = gain(&samples).unwrap();
         assert!(gain < 0.9 / 0.01);
-        assert!(samples.iter().all(|sample| (sample * gain).abs() <= 1.0));
+        assert!(
+            samples
+                .iter()
+                .all(|&sample| (to_f32(sample) * gain).abs() <= 1.0)
+        );
     }
 
     #[test]
     fn silence_keeps_unity_gain() {
-        assert_eq!(gain(&vec![0.0; RATE as usize * CHANNELS]).unwrap(), 1.0);
+        assert_eq!(gain(&vec![0; RATE as usize * CHANNELS]).unwrap(), 1.0);
     }
 
     #[test]

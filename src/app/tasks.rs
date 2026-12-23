@@ -145,7 +145,7 @@ pub(super) async fn off_thread<T: Send + 'static>(work: impl FnOnce() -> T + Sen
     receiver.await.expect("worker thread panicked")
 }
 
-pub(super) fn save_replay(samples: &[f32], dir: &Path) -> Result<PathBuf> {
+pub(super) fn save_replay(samples: &[i16], dir: &Path) -> Result<PathBuf> {
     if samples.is_empty() {
         anyhow::bail!("nothing has played since voicenote started");
     }
@@ -167,12 +167,12 @@ pub(super) fn free_path(dir: &Path, stem: &str) -> Result<PathBuf> {
         .context("no free file name")
 }
 
-pub(super) fn write_wav(path: &Path, samples: &[f32]) -> Result<()> {
+pub(super) fn write_wav(path: &Path, samples: &[i16]) -> Result<()> {
     let spec = hound::WavSpec {
         channels: CHANNELS as u16,
         sample_rate: RATE,
-        bits_per_sample: 32,
-        sample_format: hound::SampleFormat::Float,
+        bits_per_sample: 16,
+        sample_format: hound::SampleFormat::Int,
     };
     let mut writer = hound::WavWriter::create(path, spec)?;
     for &sample in samples {

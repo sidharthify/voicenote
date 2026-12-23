@@ -1,17 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use std::sync::atomic::{AtomicU32, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicI16, AtomicUsize, Ordering};
 
-use super::clip::{CHANNELS, RATE};
+use super::clip::{CHANNELS, RATE, to_i16};
 
 pub const SECONDS: usize = 40;
 
 // the last 40 seconds of desktop audio. the capture callback writes into it
-// while the ui may copy it out at any moment, so samples are stored as atomic
-// bits instead of behind a lock. a copy taken mid write can catch one block
+// while the ui may copy it out at any moment, so samples are stored as
+// atomics instead of behind a lock. a copy taken mid write can catch one block
 // half old, which is inaudible.
 pub struct Replay {
-    samples: Box<[AtomicU32]>,
+    samples: Box<[AtomicI16]>,
     written: AtomicUsize,
 }
 
@@ -22,7 +22,7 @@ impl Replay {
 
     fn with_len(len: usize) -> Self {
         Self {
-            samples: (0..len).map(|_| AtomicU32::new(0)).collect(),
+            samples: (0..len).map(|_| AtomicI16::new(0)).collect(),
             written: AtomicUsize::new(0),
         }
     }
@@ -31,17 +31,17 @@ impl Replay {
     pub fn write(&self, samples: &[f32]) {
         let start = self.written.load(Ordering::Relaxed);
         let len = self.samples.len();
-        for (offset, sample) in samples.iter().enumerate() {
-            self.samples[(start + offset) % len].store(sample.to_bits(), Ordering::Relaxed);
+        for (offset, &sample) in samples.iter().enumerate() {
+            self.samples[(start + offset) % len].store(to_i16(sample), Ordering::Relaxed);
         }
         self.written.store(start + samples.len(), Ordering::Release);
     }
 
-    pub fn snapshot(&self) -> Vec<f32> {
+    pub fn snapshot(&self) -> Vec<i16> {
         let written = self.written.load(Ordering::Acquire);
         let len = self.samples.len();
         (written.saturating_sub(len)..written)
-            .map(|index| f32::from_bits(self.samples[index % len].load(Ordering::Relaxed)))
+            .map(|index| self.samples[index % len].load(Ordering::Relaxed))
             .collect()
     }
 }
@@ -59,16 +59,16 @@ mod tests {
     #[test]
     fn keeps_everything_while_not_full() {
         let replay = Replay::with_len(8);
-        replay.write(&[1.0, 2.0, 3.0]);
-        assert_eq!(replay.snapshot(), [1.0, 2.0, 3.0]);
+        replay.write(&[0.1, 0.2, 0.3]);
+        assert_eq!(replay.snapshot(), [0.1, 0.2, 0.3].map(to_i16));
     }
 
     #[test]
     fn keeps_only_the_latest_once_full() {
         let replay = Replay::with_len(4);
-        replay.write(&[1.0, 2.0, 3.0]);
-        replay.write(&[4.0, 5.0, 6.0]);
-        assert_eq!(replay.snapshot(), [3.0, 4.0, 5.0, 6.0]);
+        replay.write(&[0.1, 0.2, 0.3]);
+        replay.write(&[0.4, 0.5, 0.6]);
+        assert_eq!(replay.snapshot(), [0.3, 0.4, 0.5, 0.6].map(to_i16));
     }
 
     #[test]
