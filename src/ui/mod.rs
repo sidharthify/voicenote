@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use iced::widget::{Row, button, row, space, svg, text};
+use iced::widget::{
+    Row, button, column, container, row, rule, scrollable, space, svg, text, text_input, tooltip,
+};
 use iced::{Alignment, Element, Length};
 
 use crate::app::Message;
@@ -79,6 +81,79 @@ fn labeled<'a>(glyph: Icon, label: &'a str, tone: Tone, fonts: Fonts) -> Row<'a,
     ]
     .spacing(8)
     .align_y(Alignment::Center)
+}
+
+// what a control does, for the ones that only show an icon or cut text short.
+fn tip<'a>(
+    content: impl Into<Element<'a, Message>>,
+    words: &'a str,
+    fonts: Fonts,
+) -> Element<'a, Message> {
+    tooltip(
+        content,
+        container(text(words).size(SMALL).font(fonts.regular))
+            .padding([4, 8])
+            .max_width(320)
+            .style(theme::surface),
+        tooltip::Position::Bottom,
+    )
+    .into()
+}
+
+fn dismiss<'a>(message: Message) -> Element<'a, Message> {
+    button(icon(Icon::Close, 16.0, Tone::Text))
+        .padding(6)
+        .style(theme::quiet)
+        .on_press(message)
+        .into()
+}
+
+fn close<'a>(message: Message, fonts: Fonts) -> Element<'a, Message> {
+    tip(dismiss(message), "Close  Esc", fonts)
+}
+
+// a strip under the top bar.
+fn sheet<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    column![
+        container(content)
+            .padding([10.0, PADDING])
+            .width(Length::Fill)
+            .style(theme::band),
+        rule::horizontal(1),
+    ]
+    .into()
+}
+
+fn input<'a>(
+    placeholder: &str,
+    value: &str,
+    id: &'static str,
+    fonts: Fonts,
+) -> text_input::TextInput<'a, Message> {
+    text_input(placeholder, value)
+        .id(id)
+        .size(BODY)
+        .font(fonts.regular)
+        .padding([6, 8])
+        .style(theme::input)
+}
+
+fn problem<'a>(words: String, fonts: Fonts) -> Element<'a, Message> {
+    text(words)
+        .size(SMALL)
+        .font(fonts.regular)
+        .style(theme::text(Tone::Danger))
+        .into()
+}
+
+fn scroll<'a>(content: impl Into<Element<'a, Message>>) -> Element<'a, Message> {
+    let bar = scrollable::Scrollbar::new().width(6).scroller_width(6);
+    scrollable(content)
+        .direction(scrollable::Direction::Vertical(bar))
+        .style(theme::scroll)
+        .width(Length::Fill)
+        .height(Length::Fill)
+        .into()
 }
 
 // the current key, or a prompt while the next combination is being caught,

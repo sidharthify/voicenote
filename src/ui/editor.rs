@@ -4,7 +4,7 @@ use iced::widget::canvas::{self, Canvas, Frame, Geometry, Path, Stroke};
 use iced::widget::{button, column, row, slider, space, text};
 use iced::{Alignment, Color, Element, Length, Point, Rectangle, Renderer, Size, Theme, mouse};
 
-use super::{BODY, Icon, PADDING, SMALL, TITLE, icon, labeled};
+use super::{BODY, Icon, PADDING, SMALL, TITLE, close, labeled};
 use crate::app::{Message, Save};
 use crate::engine::edit::{Edge, Edit};
 use crate::ui::theme::{self, Fonts, Tone};
@@ -40,10 +40,7 @@ impl<'a> Editor<'a> {
                 .size(TITLE)
                 .font(fonts.medium),
             space().width(Length::Fill),
-            button(icon(Icon::Close, 16.0, Tone::Text))
-                .padding(6)
-                .style(theme::quiet)
-                .on_press(Message::CloseEditor),
+            close(Message::CloseEditor, fonts),
         ]
         .align_y(Alignment::Center);
 

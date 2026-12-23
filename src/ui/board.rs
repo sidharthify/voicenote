@@ -1,32 +1,45 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use iced::widget::text::Wrapping;
-use iced::widget::{
-    Column, Row, button, column, container, mouse_area, row, scrollable, space, stack, text,
-};
+use iced::widget::{Column, Row, button, column, container, mouse_area, row, space, stack, text};
 use iced::{Alignment, Element, Length, mouse};
 
-use super::{GAP, Icon, MODES, NAME, PAD_HEIGHT, PAD_WIDTH, PADDING, SMALL, icon, labeled};
+use super::{
+    BODY, GAP, Icon, MODES, NAME, PAD_HEIGHT, PAD_WIDTH, PADDING, SMALL, icon, labeled, scroll, tip,
+};
 use crate::app::Message;
 use crate::board::Clip;
 use crate::engine::Mode;
 use crate::ui::theme::{self, Fonts, PadState, Tone};
 
 const NAME_LINE: f32 = 1.3;
+// two lines of the narrowest pad hold about this many characters.
+const LONG_NAME: usize = 32;
 
 pub fn columns(width: f32) -> usize {
     (((width - 2.0 * PADDING + GAP) / (PAD_WIDTH + GAP)) as usize).max(1)
 }
 
 pub fn empty<'a>(fonts: Fonts) -> Element<'a, Message> {
+    let other = |label, message| {
+        button(text(label).size(BODY).font(fonts.medium))
+            .padding([8, 14])
+            .style(theme::tonal)
+            .on_press(message)
+    };
     column![
         text("Drop audio files here, or press Ctrl+O")
             .size(NAME)
             .font(fonts.medium),
-        button(labeled(Icon::Plus, "Add sounds", Tone::OnAccent, fonts))
-            .padding([8, 14])
-            .style(theme::primary)
-            .on_press(Message::AddSounds),
+        row![
+            button(labeled(Icon::Plus, "Pick files", Tone::OnAccent, fonts))
+                .padding([8, 14])
+                .style(theme::primary)
+                .on_press(Message::AddSounds),
+            other("From a link", Message::OpenLink),
+            other("Text to speech", Message::OpenSpeech),
+        ]
+        .spacing(8),
     ]
     .spacing(12)
     .padding(PADDING * 2.0)
@@ -42,9 +55,7 @@ pub fn board<'a>(pads: Vec<Element<'a, Message>>, width: f32) -> Element<'a, Mes
         line.resize_with(columns, || space().width(Length::Fill).into());
         rows = rows.push(Row::from_vec(line).spacing(GAP).width(Length::Fill));
     }
-    scrollable(container(rows).padding(PADDING))
-        .height(Length::Fill)
-        .into()
+    scroll(container(rows).padding(PADDING))
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -121,14 +132,18 @@ impl<'a> Pad<'a> {
             .width(Length::Fill)
             .height(PAD_HEIGHT)
             .style(theme::pad(state));
-        mouse_area(pad)
+        let pad = mouse_area(pad)
             .on_press(Message::Press(id))
             .on_release(Message::Release(id))
             .on_right_press(Message::OpenPanel(id))
             .on_enter(Message::Hover(Some(id)))
             .on_exit(Message::Hover(None))
-            .interaction(mouse::Interaction::Pointer)
-            .into()
+            .interaction(mouse::Interaction::Pointer);
+        if self.clip.name.chars().count() > LONG_NAME {
+            tip(pad, &self.clip.name, fonts)
+        } else {
+            pad.into()
+        }
     }
 }
 

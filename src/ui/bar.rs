@@ -1,41 +1,40 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
 use iced::widget::text::Wrapping;
-use iced::widget::{button, column, container, pick_list, row, rule, slider, space, text, tooltip};
+use iced::widget::{button, column, container, pick_list, row, rule, slider, space, text};
 use iced::{Alignment, Element, Length};
 
-use super::{BODY, Icon, PADDING, SMALL, icon, labeled};
+use super::{BODY, Icon, PADDING, SMALL, dismiss, icon, labeled, sheet, tip};
 use crate::app::Message;
 use crate::engine::effects::Effect;
 use crate::engine::{Mics, Output};
 use crate::ui::theme::{self, Fonts, Tone};
 
+// below these the tools drop their labels, then the volume labels get shorter.
+const COMPACT_WIDTH: f32 = 1040.0;
+const NARROW_WIDTH: f32 = 720.0;
+
 pub fn top_bar<'a>(
     mic_volume: f32,
     monitor_volume: f32,
-    compact: bool,
+    width: f32,
     fonts: Fonts,
 ) -> Element<'a, Message> {
+    let compact = width < COMPACT_WIDTH;
+    let narrow = width < NARROW_WIDTH;
+    let (others, you) = if narrow {
+        ("Others", "You")
+    } else {
+        ("What others hear", "What you hear")
+    };
     let bar = row![
         button(labeled(Icon::Plus, "Add sounds", Tone::OnAccent, fonts))
             .padding([8, 14])
             .style(theme::primary)
             .on_press(Message::ToggleAddMenu),
-        volume(
-            Icon::Mic,
-            "What others hear",
-            mic_volume,
-            Output::Mic,
-            fonts
-        ),
-        volume(
-            Icon::Volume,
-            "What you hear",
-            monitor_volume,
-            Output::Monitor,
-            fonts
-        ),
-        space().width(Length::Fill),
+        volume(Icon::Mic, others, mic_volume, Output::Mic, fonts),
+        volume(Icon::Volume, you, monitor_volume, Output::Monitor, fonts),
+        space().width(if narrow { Length::Shrink } else { Length::Fill }),
         tool(
             Icon::Replay,
             (!compact).then_some("Replay"),
@@ -58,7 +57,7 @@ pub fn top_bar<'a>(
             fonts,
         ),
     ]
-    .spacing(20)
+    .spacing(if narrow { 10 } else { 20 })
     .padding([12.0, PADDING])
     .align_y(Alignment::Center);
     column![bar, rule::horizontal(1)].into()
@@ -69,7 +68,7 @@ pub fn top_bar<'a>(
 fn tool<'a>(
     glyph: Icon,
     label: Option<&'a str>,
-    tip: &'a str,
+    words: &'a str,
     message: Message,
     fonts: Fonts,
 ) -> Element<'a, Message> {
@@ -78,17 +77,11 @@ fn tool<'a>(
         None => icon(glyph, 18.0, Tone::Text),
     };
     let padding = if label.is_some() { [8, 14] } else { [9, 9] };
-    tooltip(
-        button(face)
-            .padding(padding)
-            .style(theme::tonal)
-            .on_press(message),
-        container(text(tip).size(SMALL).font(fonts.regular))
-            .padding([4, 8])
-            .style(theme::surface),
-        tooltip::Position::Bottom,
-    )
-    .into()
+    let button = button(face)
+        .padding(padding)
+        .style(theme::tonal)
+        .on_press(message);
+    tip(button, words, fonts)
 }
 
 fn volume<'a>(
@@ -143,13 +136,6 @@ pub fn banner<'a>(
             .on_press(message)
             .into()
     });
-    let close = close.map(|message| {
-        button(icon(Icon::Close, 16.0, Tone::Text))
-            .padding(6)
-            .style(theme::quiet)
-            .on_press(message)
-            .into()
-    });
     let line = row![
         text(message)
             .size(BODY)
@@ -157,15 +143,10 @@ pub fn banner<'a>(
             .width(Length::Fill),
     ]
     .extend(actions)
-    .extend(close)
+    .extend(close.map(dismiss))
     .spacing(8)
-    .padding([8.0, PADDING])
     .align_y(Alignment::Center);
-    column![
-        container(line).width(Length::Fill).style(theme::band),
-        rule::horizontal(1),
-    ]
-    .into()
+    sheet(line)
 }
 
 pub fn status_bar<'a>(
@@ -205,11 +186,13 @@ pub fn status_bar<'a>(
                 .text_size(SMALL)
                 .padding([3, 8])
                 .style(theme::pick),
-            space().width(Length::Fill),
-            text(mic_hint(effect))
-                .size(SMALL)
-                .font(fonts.regular)
-                .style(theme::text(Tone::Muted)),
+            container(
+                text(mic_hint(effect))
+                    .size(SMALL)
+                    .font(fonts.regular)
+                    .style(theme::text(Tone::Muted)),
+            )
+            .align_right(Length::Fill),
         ]
         .spacing(8)
         .padding([8.0, PADDING])

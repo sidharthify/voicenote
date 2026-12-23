@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use iced::widget::{
-    Column, button, column, container, row, rule, scrollable, slider, text, text_input,
-};
+use iced::widget::{Column, button, column, container, row, rule, slider, text};
 use iced::{Alignment, Element, Length};
 
-use super::{BODY, Icon, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, hotkey_row, icon};
+use super::{
+    BODY, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, Status, close, hotkey_row, input, scroll,
+};
 use crate::app::{Message, Target};
 use crate::board::Clip;
 use crate::ui::theme::{self, Fonts, Tone};
@@ -18,7 +18,7 @@ pub struct Panel<'a> {
     pub clip: &'a Clip,
     pub hotkey: Option<String>,
     pub capturing: bool,
-    pub editable: bool,
+    pub status: Status,
     pub fonts: Fonts,
 }
 
@@ -28,7 +28,7 @@ impl<'a> Panel<'a> {
             clip,
             hotkey,
             capturing,
-            editable,
+            status,
             fonts,
         } = self;
         let id = clip.id;
@@ -40,17 +40,12 @@ impl<'a> Panel<'a> {
         };
 
         let header = row![
-            text_input("Name", &clip.name)
-                .id(NAME_FIELD)
+            input("Name", &clip.name, NAME_FIELD, fonts)
                 .size(NAME)
                 .font(fonts.medium)
-                .padding([6, 8])
                 .on_input(move |name| Message::Rename(id, name))
                 .on_submit(Message::Save),
-            button(icon(Icon::Close, 16.0, Tone::Text))
-                .padding(6)
-                .style(theme::quiet)
-                .on_press(Message::ClosePanel),
+            close(Message::ClosePanel, fonts),
         ]
         .spacing(8)
         .align_y(Alignment::Center);
@@ -61,11 +56,8 @@ impl<'a> Panel<'a> {
             .style(theme::text(Tone::Muted));
 
         let modes = MODES.map(|(mode, label, _)| {
-            let tone = if clip.mode == mode {
-                Tone::Accent
-            } else {
-                Tone::Text
-            };
+            let chosen = clip.mode == mode;
+            let tone = if chosen { Tone::Accent } else { Tone::Text };
             button(
                 text(label)
                     .size(BODY)
@@ -74,7 +66,7 @@ impl<'a> Panel<'a> {
             )
             .width(Length::Fill)
             .padding([6, 8])
-            .style(theme::quiet)
+            .style(theme::option(chosen))
             .on_press(Message::SetMode(id, mode))
             .into()
         });
@@ -94,7 +86,7 @@ impl<'a> Panel<'a> {
         .spacing(10)
         .align_y(Alignment::Center);
 
-        let edit = editable.then(|| {
+        let edit = matches!(status, Status::Ready { .. }).then(|| {
             button(text("Edit audio").size(BODY).font(fonts.medium))
                 .padding([6, 12])
                 .style(theme::tonal)
@@ -113,7 +105,7 @@ impl<'a> Panel<'a> {
 
         let body = column![
             column![header, path].spacing(4),
-            column![heading("When pressed"), Column::from_iter(modes)].spacing(6),
+            column![heading("When pressed"), Column::from_iter(modes).spacing(2)].spacing(6),
             column![
                 heading("Hotkey"),
                 hotkey_row(
@@ -135,11 +127,7 @@ impl<'a> Panel<'a> {
 
         row![
             rule::vertical(1),
-            container(scrollable(body).direction(scrollable::Direction::Vertical(
-                scrollable::Scrollbar::new().width(4).scroller_width(4),
-            )))
-            .width(PANEL_WIDTH)
-            .height(Length::Fill),
+            container(scroll(body)).width(PANEL_WIDTH),
         ]
         .into()
     }

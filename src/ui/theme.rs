@@ -6,8 +6,8 @@
 use std::fmt;
 
 use iced::theme::Mode;
-use iced::widget::{self, button, container, svg};
-use iced::{Background, Border, Color, Font, Theme, font};
+use iced::widget::{self, button, container, scrollable, svg, text_input};
+use iced::{Border, Color, Font, Theme, font};
 
 pub const CONTROL_RADIUS: f32 = 6.0;
 pub const SURFACE_RADIUS: f32 = 10.0;
@@ -130,9 +130,16 @@ pub fn icon(tone: Tone) -> impl Fn(&Theme, svg::Status) -> svg::Style {
     }
 }
 
-fn control(background: Option<Color>, text: Color) -> button::Style {
+// a control that can't be used right now is faded, so it never looks like it
+// ignored a press.
+fn control(background: Option<Color>, text: Color, status: button::Status) -> button::Style {
+    let text = if status == button::Status::Disabled {
+        text.scale_alpha(0.6)
+    } else {
+        text
+    };
     button::Style {
-        background: background.map(Background::from),
+        background: background.map(Color::into),
         text_color: text,
         border: Border::default().rounded(CONTROL_RADIUS),
         ..button::Style::default()
@@ -142,10 +149,12 @@ fn control(background: Option<Color>, text: Color) -> button::Style {
 pub fn primary(theme: &Theme, status: button::Status) -> button::Style {
     let palette = theme.extended_palette();
     let background = match status {
-        button::Status::Hovered | button::Status::Pressed => palette.primary.strong,
+        button::Status::Disabled => palette.background.weaker,
+        button::Status::Pressed => palette.primary.weak,
+        button::Status::Hovered => palette.primary.strong,
         _ => palette.primary.base,
     };
-    control(Some(background.color), background.text)
+    control(Some(background.color), background.text, status)
 }
 
 pub fn tonal(theme: &Theme, status: button::Status) -> button::Style {
@@ -155,7 +164,7 @@ pub fn tonal(theme: &Theme, status: button::Status) -> button::Style {
         button::Status::Hovered => palette.background.weak,
         _ => palette.background.weaker,
     };
-    control(Some(background.color), palette.background.base.text)
+    control(Some(background.color), palette.background.base.text, status)
 }
 
 pub fn quiet(theme: &Theme, status: button::Status) -> button::Style {
@@ -165,7 +174,57 @@ pub fn quiet(theme: &Theme, status: button::Status) -> button::Style {
         button::Status::Hovered => Some(palette.background.weaker.color),
         _ => None,
     };
-    control(background, palette.background.base.text)
+    control(background, palette.background.base.text, status)
+}
+
+// one of a few options, filled in when it's the one in use.
+pub fn option(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
+    move |theme, status| {
+        if chosen {
+            tonal(theme, status)
+        } else {
+            quiet(theme, status)
+        }
+    }
+}
+
+pub fn input(theme: &Theme, status: text_input::Status) -> text_input::Style {
+    let palette = theme.extended_palette();
+    let border = match status {
+        text_input::Status::Focused { .. } => palette.primary.base.color,
+        text_input::Status::Hovered => palette.background.strongest.color,
+        _ => palette.background.strong.color,
+    };
+    let value = match status {
+        text_input::Status::Disabled => color(theme, Tone::Muted),
+        _ => palette.background.base.text,
+    };
+    text_input::Style {
+        background: palette.background.base.color.into(),
+        border: Border {
+            color: border,
+            width: 1.0,
+            radius: CONTROL_RADIUS.into(),
+        },
+        icon: value,
+        placeholder: color(theme, Tone::Muted),
+        value,
+        selection: palette.background.strong.color,
+    }
+}
+
+// only the handle shows, and it stays grey because the accent means playing
+// or selected.
+pub fn scroll(theme: &Theme, status: scrollable::Status) -> scrollable::Style {
+    let palette = theme.extended_palette();
+    let handle = match status {
+        scrollable::Status::Active { .. } => palette.background.strong,
+        _ => palette.background.strongest,
+    };
+    let mut style = scrollable::default(theme, status);
+    style.vertical_rail.background = None;
+    style.vertical_rail.scroller.background = handle.color.into();
+    style
 }
 
 pub fn slider(theme: &Theme, status: widget::slider::Status) -> widget::slider::Style {

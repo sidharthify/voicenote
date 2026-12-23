@@ -47,7 +47,6 @@ const AUDIO: &[&str] = &[
     "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "caf", "mka", "webm",
 ];
 const UNDO_TIME: Duration = Duration::from_secs(4);
-const COMPACT_WIDTH: f32 = 980.0;
 
 pub fn run() -> iced::Result {
     let names = Names::default();
@@ -399,7 +398,7 @@ impl App {
         let mut layout = Column::new().push(ui::top_bar(
             self.mic_volume,
             self.monitor_volume,
-            self.window.width < COMPACT_WIDTH,
+            self.window.width,
             fonts,
         ));
         if let Err(failed) = &self.engine {
@@ -494,7 +493,7 @@ impl App {
                     clip,
                     hotkey: self.hotkey_label(target),
                     capturing: self.capturing == Some(Capture::Hotkey(target)),
-                    editable: self.length(clip.id).is_some(),
+                    status: self.status(clip.id),
                     fonts,
                 }
                 .view()
@@ -538,17 +537,9 @@ impl App {
     }
 
     fn pad<'a>(&'a self, clip: &'a Clip) -> Element<'a, Message> {
-        let status = match self.audio.get(&clip.id) {
-            Some(Audio::Ready(samples)) => Status::Ready {
-                seconds: seconds(samples),
-            },
-            Some(Audio::Missing) => Status::Missing,
-            Some(Audio::Broken) => Status::Broken,
-            None => Status::Loading,
-        };
         ui::Pad {
             clip,
-            status,
+            status: self.status(clip.id),
             progress: self.progress(clip.id),
             selected: self.selected == Some(clip.id),
             hovered: self.hovered == Some(clip.id),
@@ -586,11 +577,14 @@ impl App {
         self.audio_root().join(kind)
     }
 
-    // the full length of a loaded clip, before any trim.
-    fn length(&self, id: u64) -> Option<f32> {
+    fn status(&self, id: u64) -> Status {
         match self.audio.get(&id) {
-            Some(Audio::Ready(samples)) => Some(seconds(samples)),
-            _ => None,
+            Some(Audio::Ready(samples)) => Status::Ready {
+                seconds: seconds(samples),
+            },
+            Some(Audio::Missing) => Status::Missing,
+            Some(Audio::Broken) => Status::Broken,
+            None => Status::Loading,
         }
     }
 }

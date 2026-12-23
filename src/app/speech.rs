@@ -103,7 +103,8 @@ impl App {
                     mode: Mode::Restart,
                     span,
                 });
-                Task::none()
+                // the next line can be typed right over the one just said.
+                operation::focus(ui::SPEECH_FIELD).chain(operation::select_all(ui::SPEECH_FIELD))
             }
             Ok(Spoken::Saved(path)) => self.add(vec![path]),
             Err(_) => Task::none(),

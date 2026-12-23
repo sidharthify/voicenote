@@ -4,10 +4,18 @@ use iced::widget::text::{Rich, Span};
 use iced::widget::{button, column, pick_list, rich_text, row, rule, space, span, text, toggler};
 use iced::{Alignment, Element, Length};
 
-use super::{BODY, NAME, PADDING, SMALL, TITLE, hotkey_row};
+use super::{BODY, NAME, PADDING, SMALL, TITLE, hotkey_row, scroll};
 use crate::app::{Message, Target};
 use crate::desktop::about;
 use crate::ui::theme::{self, Choice, FontChoice, Fonts, Tone};
+
+#[cfg(target_os = "linux")]
+const TALK_NOTE: &str =
+    "Held while a sound plays, so your voice app sends it. Your desktop asks once to allow this.";
+#[cfg(windows)]
+const TALK_NOTE: &str = "Held while a sound plays, so your voice app sends it.";
+
+const PICKER_WIDTH: u32 = 260;
 
 pub struct Settings<'a> {
     pub theme: &'a Choice,
@@ -62,14 +70,14 @@ impl<'a> Settings<'a> {
             .font(fonts.regular)
             .style(theme::pick)
             .text_size(BODY)
-            .width(280);
+            .width(PICKER_WIDTH);
         let font = row![
             pick_list(self.families, Some(self.font), Message::SetFont)
                 .font(fonts.regular)
                 .style(theme::pick)
                 .text_size(BODY)
-                .width(280),
-            button(text("Add font file").size(BODY).font(fonts.medium))
+                .width(PICKER_WIDTH),
+            button(text("Add file").size(BODY).font(fonts.medium))
                 .padding([6, 12])
                 .style(theme::tonal)
                 .on_press(Message::AddFont),
@@ -100,7 +108,7 @@ impl<'a> Settings<'a> {
         ]
         .spacing(8);
 
-        column![
+        let content = column![
             header,
             field("Theme", theme.into()),
             field("Font", font.into()),
@@ -159,7 +167,7 @@ impl<'a> Settings<'a> {
         .push(
             text(match self.talk_error {
                 Some(error) => format!("Couldn't hold the key. {error}"),
-                None => "Held while a sound plays, so your voice app sends it. KDE asks once to allow this.".to_owned(),
+                None => TALK_NOTE.to_owned(),
             })
             .size(SMALL)
             .font(fonts.regular)
@@ -186,8 +194,8 @@ impl<'a> Settings<'a> {
         .push(about)
         .spacing(20)
         .padding(PADDING * 2.0)
-        .max_width(640)
-        .into()
+        .max_width(640);
+        scroll(content)
     }
 }
 

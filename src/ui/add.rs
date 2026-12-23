@@ -1,11 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use iced::widget::{
-    Column, button, column, container, progress_bar, row, rule, space, text, text_input,
-};
+use iced::widget::{Column, button, column, container, progress_bar, row, space, text};
 use iced::{Alignment, Element, Length};
 
-use super::{BODY, Icon, PADDING, SMALL, icon};
+use super::{BODY, SMALL, close, input, problem, sheet};
 use crate::app::Message;
 use crate::ui::theme::{self, Fonts, Tone};
 
@@ -54,52 +52,35 @@ pub struct Link<'a> {
 impl<'a> Link<'a> {
     pub fn view(self) -> Element<'a, Message> {
         let fonts = self.fonts;
-        let busy = self.progress.is_some();
-        let mut field = text_input("Paste a YouTube or other video link", self.url)
-            .id(LINK_FIELD)
-            .size(BODY)
-            .font(fonts.regular)
-            .padding([6, 8]);
-        if !busy {
+        let mut field = input(
+            "Paste a YouTube or other video link",
+            self.url,
+            LINK_FIELD,
+            fonts,
+        );
+        if self.progress.is_none() {
             field = field
                 .on_input(Message::LinkInput)
                 .on_submit(Message::FetchLink);
         }
-        let fetch = button(
-            text(if busy { "Downloading" } else { "Add" })
-                .size(BODY)
-                .font(fonts.medium),
-        )
-        .padding([6, 12])
-        .style(theme::primary)
-        .on_press_maybe((!busy && !self.url.trim().is_empty()).then_some(Message::FetchLink));
-        let close = button(icon(Icon::Close, 16.0, Tone::Text))
-            .padding(6)
-            .style(theme::quiet)
-            .on_press(Message::CloseLink);
-        let mut line = column![
-            row![field, fetch, close]
-                .spacing(8)
-                .align_y(Alignment::Center)
-        ]
-        .spacing(6);
-        if let Some(error) = self.error {
-            line = line.push(
-                text(format!("Couldn't add it. {error}"))
-                    .size(SMALL)
-                    .font(fonts.regular)
-                    .style(theme::text(Tone::Danger)),
-            );
-        }
-        if let Some(progress) = self.progress {
-            line = line.push(progress_bar(0.0..=1.0, progress).girth(4));
-        }
-        column![
-            container(line.padding([10.0, PADDING]))
-                .width(Length::Fill)
-                .style(theme::band),
-            rule::horizontal(1),
-        ]
-        .into()
+        let label = match self.progress {
+            Some(progress) => format!("Downloading {:.0}%", progress * 100.0),
+            None => "Add".to_owned(),
+        };
+        let ready = self.progress.is_none() && !self.url.trim().is_empty();
+        let fetch = button(text(label).size(BODY).font(fonts.medium))
+            .padding([6, 12])
+            .style(theme::primary)
+            .on_press_maybe(ready.then_some(Message::FetchLink));
+        let line = row![field, fetch, close(Message::CloseLink, fonts)]
+            .spacing(8)
+            .align_y(Alignment::Center);
+        let error = self
+            .error
+            .map(|error| problem(format!("Couldn't add it. {error}"), fonts));
+        let progress = self
+            .progress
+            .map(|progress| progress_bar(0.0..=1.0, progress).girth(4).into());
+        sheet(column![line].extend(error).extend(progress).spacing(6))
     }
 }
