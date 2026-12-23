@@ -13,6 +13,7 @@ PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 LicenseFile=..\..\LICENSE
+InfoBeforeFile=before.txt
 SetupIconFile=voicenote.ico
 UninstallDisplayIcon={app}\voicenote.exe
 OutputDir=..\..

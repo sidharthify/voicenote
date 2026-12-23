@@ -1,0 +1,15 @@
+voicenote is about to be installed for your user only. It doesn't need admin rights.
+
+Your sounds go out through the mic you already use. For that voicenote adds a small audio plugin to it, which needs admin rights once, restarts Windows audio and lets Windows load audio plugins Microsoft hasn't signed. voicenote asks before it does any of this, and uninstalling undoes it.
+
+It can also use two other free programs. Neither is in this installer.
+
+yt-dlp (optional, 24 MB)
+Adds sounds from YouTube and other links.
+https://github.com/yt-dlp/yt-dlp
+
+Piper (optional, 22 MB, with a 63 MB voice)
+Text to speech.
+https://github.com/rhasspy/piper
+
+The first time voicenote opens, it asks whether to download yt-dlp and Piper. Nothing is downloaded unless you say so, and everything else works without them. They're kept in %APPDATA%\voicenote, away from the rest of your system.

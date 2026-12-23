@@ -16,16 +16,14 @@
     </p>
     <p>What it does:</p>
     <ul>
-      <li>A board of pads, filled from files, drag and drop or a link through yt-dlp</li>
+      <li>A board of pads, filled from audio or video files, drag and drop or a link through yt-dlp</li>
+      <li>Text to speech with Piper, which voicenote downloads when you ask it to</li>
       <li>Every clip's loudness is measured once, so quiet and loud clips play at about the same level</li>
       <li>Global hotkeys per pad, and holding your push-to-talk key while a sound plays</li>
       <li>An editor to trim and fade a clip before it becomes a pad</li>
       <li>Instant replay, which saves the last 40 seconds of desktop audio as a pad</li>
       <li>Voice effects for your mic, a tray icon and a command line</li>
     </ul>
-    <p>
-      Text to speech isn't part of the Flatpak yet.
-    </p>
   </description>
 
   <launchable type="desktop-id">io.github.sidharthify.voicenote.desktop</launchable>
