@@ -8,9 +8,7 @@ use tray_icon::menu::{Menu, MenuEvent, MenuItem};
 use tray_icon::{Icon, MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent};
 
 use super::{Action, ITEMS};
-
-// the icon is the one embedded in the executable by the build script.
-const ICON: u16 = 1;
+use crate::desktop::icon;
 
 pub struct Running {
     _tray: TrayIcon,
@@ -55,7 +53,7 @@ pub fn start() -> Result<(Running, UnboundedReceiver<Action>)> {
 
     let tray = TrayIconBuilder::new()
         .with_tooltip("voicenote")
-        .with_icon(Icon::from_resource(ICON, None)?)
+        .with_icon(Icon::from_resource(icon::ID, None)?)
         .with_menu(Box::new(menu))
         .build()?;
     Ok((Running { _tray: tray }, receiver))

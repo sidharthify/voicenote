@@ -3,5 +3,7 @@
 pub mod about;
 pub mod control;
 pub mod hotkeys;
+#[cfg(windows)]
+pub mod icon;
 pub mod talk;
 pub mod tray;

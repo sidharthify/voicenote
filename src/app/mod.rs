@@ -108,6 +108,15 @@ fn window_settings(size: Size) -> window::Settings {
     }
 }
 
+fn open_window(size: Size) -> (window::Id, Task<Message>) {
+    let (id, open) = window::open(window_settings(size));
+    #[cfg(windows)]
+    let open = open
+        .then(window::raw_id::<Message>)
+        .map(crate::desktop::icon::show);
+    (id, open.discard())
+}
+
 #[derive(Clone, Debug)]
 pub enum Audio {
     Ready(Samples),
@@ -331,7 +340,7 @@ impl App {
         let board = Board::new(config.clips);
         let font = FontChoice(config.font);
         let window = Size::new(config.window[0], config.window[1]);
-        let (window_id, open) = window::open(window_settings(window));
+        let (window_id, open) = open_window(window);
         let (tray, tray_actions) = if config.tray {
             start_tray()
         } else {
@@ -345,7 +354,7 @@ impl App {
             config.effect,
         );
         let tasks = Task::batch(board.clips.iter().map(load).chain([
-            open.discard(),
+            open,
             requests,
             tray_actions,
             mics,

@@ -9,7 +9,7 @@ use super::editor;
 use super::tasks::{
     convert, is_video, load, off_thread, pick, pick_font, save_replay, start_engine, start_tray,
 };
-use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, seconds, window_settings};
+use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, open_window, seconds};
 use crate::board::config::{self, Config};
 use crate::desktop::control::Request;
 use crate::desktop::{about, tray};
@@ -584,9 +584,9 @@ impl super::App {
         if let Some(id) = self.window_id {
             return window::gain_focus(id);
         }
-        let (id, open) = window::open(window_settings(self.window));
+        let (id, open) = open_window(self.window);
         self.window_id = Some(id);
-        open.discard()
+        open
     }
 
     fn find(&self, name: &str) -> Option<u64> {
