@@ -132,6 +132,8 @@ pub enum Message {
     Picked(Vec<PathBuf>),
     Dropped(PathBuf),
     Dragging(bool),
+    Locate(u64),
+    Located(u64, PathBuf),
     OpenSearch,
     SearchInput(String),
     PressFound,

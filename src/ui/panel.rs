@@ -4,7 +4,8 @@ use iced::widget::{Column, button, column, container, row, rule, slider, text};
 use iced::{Alignment, Element, Length};
 
 use super::{
-    BODY, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, Status, close, hotkey_row, input, scroll,
+    BODY, MODES, NAME, PADDING, PANEL_WIDTH, SMALL, Status, close, hotkey_row, input, problem,
+    scroll,
 };
 use crate::app::{Message, Target};
 use crate::board::Clip;
@@ -86,12 +87,22 @@ impl<'a> Panel<'a> {
         .spacing(10)
         .align_y(Alignment::Center);
 
-        let edit = matches!(status, Status::Ready { .. }).then(|| {
-            button(text("Edit audio").size(BODY).font(fonts.medium))
+        let action = match status {
+            Status::Ready { .. } => Some(("Edit audio", Message::EditPad(id))),
+            Status::Missing | Status::Broken => Some(("Pick another file", Message::Locate(id))),
+            Status::Loading => None,
+        };
+        let action = action.map(|(label, message)| {
+            button(text(label).size(BODY).font(fonts.medium))
                 .padding([6, 12])
                 .style(theme::tonal)
-                .on_press(Message::EditPad(id))
+                .on_press(message)
         });
+        let trouble = match status {
+            Status::Missing => Some("This file was moved or deleted."),
+            Status::Broken => Some("voicenote can't read the audio in this file."),
+            _ => None,
+        };
 
         let remove = button(
             text("Remove pad")
@@ -104,7 +115,9 @@ impl<'a> Panel<'a> {
         .on_press(Message::Remove(id));
 
         let body = column![
-            column![header, path].spacing(4),
+            column![header, path]
+                .extend(trouble.map(|words| problem(words.to_owned(), fonts)))
+                .spacing(4),
             column![heading("When pressed"), Column::from_iter(modes).spacing(2)].spacing(6),
             column![
                 heading("Hotkey"),
@@ -119,7 +132,7 @@ impl<'a> Panel<'a> {
             .spacing(8),
             column![heading("Volume"), volume].spacing(8),
         ]
-        .extend(edit.map(Element::from))
+        .extend(action.map(Element::from))
         .push(rule::horizontal(1))
         .push(remove)
         .spacing(20)

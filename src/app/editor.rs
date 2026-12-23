@@ -186,7 +186,7 @@ impl App {
         }
     }
 
-    fn replace(&mut self, id: u64, path: PathBuf) -> Task<Message> {
+    pub(super) fn replace(&mut self, id: u64, path: PathBuf) -> Task<Message> {
         let Some(clip) = self.board.get_mut(id) else {
             return Task::none();
         };

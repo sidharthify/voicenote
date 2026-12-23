@@ -64,9 +64,9 @@ pub(super) fn decode(path: &Path, gain: Option<f32>) -> (Audio, Option<f32>) {
     }
 }
 
-pub(super) async fn pick() -> Vec<PathBuf> {
+pub(super) async fn pick(title: &str) -> Vec<PathBuf> {
     rfd::AsyncFileDialog::new()
-        .set_title("Add sounds")
+        .set_title(title)
         .add_filter("Audio", AUDIO)
         .pick_files()
         .await

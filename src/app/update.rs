@@ -26,7 +26,7 @@ impl super::App {
         match message {
             Message::AddSounds => {
                 self.add_menu = false;
-                return Task::perform(pick(), Message::Picked);
+                return Task::perform(pick("Add sounds"), Message::Picked);
             }
             Message::ToggleAddMenu => self.add_menu = !self.add_menu,
             Message::OpenLink => {
@@ -108,6 +108,12 @@ impl super::App {
                 return self.add(vec![path]);
             }
             Message::Dragging(dragging) => self.dragging = dragging,
+            Message::Locate(id) => {
+                return Task::future(pick("Pick another file"))
+                    .then(|paths| Task::batch(paths.into_iter().next().map(Task::done)))
+                    .map(move |path| Message::Located(id, path));
+            }
+            Message::Located(id, path) => return self.replace(id, path),
             Message::OpenSearch => {
                 self.settings = false;
                 self.search.get_or_insert_default();
