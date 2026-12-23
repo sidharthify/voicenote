@@ -162,18 +162,23 @@ pub fn status_bar<'a>(
     effect: Effect,
     fonts: Fonts,
 ) -> Element<'a, Message> {
+    let current = |chosen: Option<&'a str>| {
+        chosen
+            .into_iter()
+            .chain(mics.default.as_deref())
+            .find_map(|name| mics.sources.iter().find(|source| source.name == name))
+    };
     let mic: Element<'a, Message> = if mics.sources.is_empty() {
         text("No mic detected, so only your sounds go out")
             .size(SMALL)
             .font(fonts.regular)
             .style(theme::text(Tone::Muted))
             .into()
+    } else if cfg!(windows) {
+        let name = current(None).map_or("", |source| source.description.as_str());
+        text(name).size(SMALL).font(fonts.regular).into()
     } else {
-        let linked = chosen
-            .into_iter()
-            .chain(mics.default.as_deref())
-            .find_map(|name| mics.sources.iter().find(|source| source.name == name));
-        pick_list(mics.sources.as_slice(), linked, |source| {
+        pick_list(mics.sources.as_slice(), current(chosen), |source| {
             Message::SetMic(source.name)
         })
         .placeholder("Pick a mic")
@@ -217,9 +222,8 @@ fn mic_hint(effect: Effect) -> &'static str {
     }
 }
 
-// windows always runs the mic through voicenote, so an effect changes nothing
-// about where the voice app should listen.
+// sounds are added to the mic itself on windows, so nothing has to change.
 #[cfg(windows)]
 fn mic_hint(_effect: Effect) -> &'static str {
-    "Set default input as CABLE Output"
+    "Keep using your usual mic in your voice app"
 }

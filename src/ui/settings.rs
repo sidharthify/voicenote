@@ -7,7 +7,7 @@ use iced::{Alignment, Element, Length};
 
 use super::{BODY, NAME, PADDING, SMALL, TITLE, hotkey_row, scroll};
 use crate::app::{Message, Target};
-use crate::desktop::about;
+use crate::desktop::{about, mic};
 use crate::ui::theme::{self, Choice, FontChoice, Fonts, Tone};
 
 #[cfg(target_os = "linux")]
@@ -16,6 +16,8 @@ const TALK_NOTE: &str =
 #[cfg(windows)]
 const TALK_NOTE: &str = "Held while a sound plays, so your voice app sends it.";
 
+const MIC_NOTE: &str = "Setting it up needs admin rights, restarts Windows audio and lets Windows load audio plugins Microsoft hasn't signed. Removing it undoes all of that.";
+
 const PICKER_WIDTH: u32 = 260;
 
 pub struct Settings<'a> {
@@ -23,6 +25,8 @@ pub struct Settings<'a> {
     pub font: &'a FontChoice,
     pub families: &'a [FontChoice],
     pub font_note: Option<&'a str>,
+    pub mic: mic::State,
+    pub mic_busy: bool,
     pub keep_in_tray: bool,
     pub tray_missing: bool,
     pub contributors: Option<&'a Result<Vec<String>, String>>,
@@ -118,6 +122,8 @@ impl<'a> Settings<'a> {
             self.tray_missing
                 .then(|| muted("No system tray found, so closing the window quits voicenote.")),
         )
+        .extend(mic(self.mic, self.mic_busy, fonts).map(|control| field("Mic", control).into()))
+        .extend((self.mic != mic::State::BuiltIn).then(|| muted(MIC_NOTE)))
         .push(field(
             "Stop all key",
             hotkey_row(
@@ -190,6 +196,28 @@ impl<'a> Settings<'a> {
         .max_width(640);
         scroll(content)
     }
+}
+
+// where sounds go out on windows, and the way to change that. linux has its own
+// mic, so there's nothing to show.
+fn mic<'a>(state: mic::State, busy: bool, fonts: Fonts) -> Option<Element<'a, Message>> {
+    let (words, action, change) = match state {
+        mic::State::BuiltIn => return None,
+        mic::State::Missing => ("Not set up", "Set up", mic::Change::Add),
+        mic::State::Ready => ("Your sounds go out with it", "Remove", mic::Change::Remove),
+    };
+    let control = row![
+        text(if busy { "Restarting audio" } else { words })
+            .size(BODY)
+            .font(fonts.regular)
+            .width(Length::Fill),
+        button(text(action).size(BODY).font(fonts.medium))
+            .padding([4, 10])
+            .style(theme::tonal)
+            .on_press_maybe((!busy).then_some(Message::ChangeMic(change))),
+    ]
+    .align_y(Alignment::Center);
+    Some(control.into())
 }
 
 fn link<'a>(label: &'a str, url: String, fonts: Fonts) -> Element<'a, Message> {

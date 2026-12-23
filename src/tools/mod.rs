@@ -36,7 +36,7 @@ fn find(program: &str) -> Option<PathBuf> {
 
 // windows opens a console window for every program run from a gui one unless
 // it's told not to.
-fn command(program: impl AsRef<OsStr>) -> Command {
+pub fn command(program: impl AsRef<OsStr>) -> Command {
     #[allow(unused_mut)]
     let mut command = Command::new(program);
     #[cfg(windows)]

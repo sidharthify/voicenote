@@ -121,6 +121,10 @@ fn run(args: &[String]) -> Result<()> {
 }
 
 pub fn cli(args: &[String]) -> ExitCode {
+    #[cfg(windows)]
+    if let Some(code) = crate::desktop::mic::cli(args) {
+        return code;
+    }
     if matches!(args, [help] if help == "help" || help == "--help" || help == "-h") {
         println!("{}", usage());
         return ExitCode::SUCCESS;

@@ -5,10 +5,17 @@ pub mod clip;
 mod convert;
 pub mod edit;
 pub mod effects;
+#[cfg(windows)]
+mod feed;
 pub mod mixer;
 #[cfg(target_os = "linux")]
 mod pipewire;
 pub mod replay;
+// the plugin uses the parts voicenote doesn't.
+#[cfg(windows)]
+#[allow(dead_code)]
+pub mod shared;
+#[cfg(target_os = "linux")]
 mod voice;
 #[cfg(windows)]
 mod wasapi;
@@ -96,22 +103,6 @@ impl std::fmt::Display for Source {
         f.write_str(&self.description)
     }
 }
-
-// something the user has to install before any sound can play, and where to
-// get it.
-#[derive(Clone, Copy, Debug)]
-pub struct Missing {
-    pub name: &'static str,
-    pub url: &'static str,
-}
-
-impl std::fmt::Display for Missing {
-    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
-        write!(f, "{} isn't installed", self.name)
-    }
-}
-
-impl std::error::Error for Missing {}
 
 // every input the user could pick, plus the node name of the system default.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

@@ -5,8 +5,6 @@ use std::fmt;
 
 use serde::{Deserialize, Serialize};
 
-use super::clip::RATE;
-
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
 pub enum Effect {
@@ -43,20 +41,21 @@ impl fmt::Display for Effect {
     }
 }
 
-const RATE_F: f32 = RATE as f32;
 const PITCH_WINDOW: usize = 2048;
 const ECHO_SECONDS: f32 = 0.28;
 const ROBOT_HZ: f32 = 70.0;
 
-// runs inside the to mic callback. every buffer is sized once here, so
+// runs on a realtime thread. every buffer is sized once here, so
 // switching effects only clears memory and never allocates.
 pub struct Processor {
+    rate: f32,
     effect: Effect,
     channels: [Channel; 2],
     robot_phase: f32,
 }
 
 struct Channel {
+    echo: f32,
     delay: Vec<f32>,
     write: usize,
     pitch_phase: f32,
@@ -65,16 +64,19 @@ struct Channel {
 }
 
 impl Processor {
-    pub fn new() -> Self {
-        let length = PITCH_WINDOW.max((ECHO_SECONDS * RATE_F) as usize) + 2;
+    pub fn new(rate: f32) -> Self {
+        let echo = ECHO_SECONDS * rate;
+        let length = PITCH_WINDOW.max(echo as usize) + 2;
         let channel = || Channel {
+            echo,
             delay: vec![0.0; length],
             write: 0,
             pitch_phase: 0.0,
-            low: Biquad::lowpass(3000.0),
-            high: Biquad::highpass(400.0),
+            low: Biquad::lowpass(3000.0, rate),
+            high: Biquad::highpass(400.0, rate),
         };
         Self {
+            rate,
             effect: Effect::None,
             channels: [channel(), channel()],
             robot_phase: 0.0,
@@ -105,7 +107,7 @@ impl Processor {
         let (frames, _) = samples.as_chunks_mut::<2>();
         for frame in frames {
             let robot = (self.robot_phase * TAU).sin();
-            self.robot_phase = (self.robot_phase + ROBOT_HZ / RATE_F).fract();
+            self.robot_phase = (self.robot_phase + ROBOT_HZ / self.rate).fract();
             for (sample, channel) in frame.iter_mut().zip(&mut self.channels) {
                 *sample = match self.effect {
                     Effect::None => *sample,
@@ -117,12 +119,6 @@ impl Processor {
                 };
             }
         }
-    }
-}
-
-impl Default for Processor {
-    fn default() -> Self {
-        Self::new()
     }
 }
 
@@ -161,7 +157,7 @@ impl Channel {
     }
 
     fn echo(&mut self, sample: f32) -> f32 {
-        let delayed = self.read(ECHO_SECONDS * RATE_F - 1.0);
+        let delayed = self.read(self.echo - 1.0);
         self.push(sample + delayed * 0.4);
         sample + delayed * 0.5
     }
@@ -175,8 +171,8 @@ struct Biquad {
 }
 
 impl Biquad {
-    fn new(frequency: f32, high: bool) -> Self {
-        let omega = TAU * frequency / RATE_F;
+    fn new(frequency: f32, rate: f32, high: bool) -> Self {
+        let omega = TAU * frequency / rate;
         let alpha = omega.sin() / (2.0 * std::f32::consts::FRAC_1_SQRT_2);
         let cos = omega.cos();
         let a0 = 1.0 + alpha;
@@ -192,12 +188,12 @@ impl Biquad {
         }
     }
 
-    fn lowpass(frequency: f32) -> Self {
-        Self::new(frequency, false)
+    fn lowpass(frequency: f32, rate: f32) -> Self {
+        Self::new(frequency, rate, false)
     }
 
-    fn highpass(frequency: f32) -> Self {
-        Self::new(frequency, true)
+    fn highpass(frequency: f32, rate: f32) -> Self {
+        Self::new(frequency, rate, true)
     }
 
     fn reset(&mut self) {
@@ -217,6 +213,9 @@ impl Biquad {
 mod tests {
     use super::*;
 
+    const RATE: usize = 48_000;
+    const RATE_F: f32 = RATE as f32;
+
     fn tone(hz: f32, seconds: f32) -> Vec<f32> {
         (0..(seconds * RATE_F) as usize)
             .flat_map(|frame| [0.5 * (TAU * hz * frame as f32 / RATE_F).sin(); 2])
@@ -224,7 +223,7 @@ mod tests {
     }
 
     fn run(effect: Effect, input: &[f32]) -> Vec<f32> {
-        let mut processor = Processor::new();
+        let mut processor = Processor::new(RATE_F);
         processor.set(effect);
         let mut samples = input.to_vec();
         for block in samples.chunks_mut(512) {
@@ -268,7 +267,7 @@ mod tests {
     #[test]
     fn pitch_moves_the_tone() {
         let input = tone(300.0, 1.0);
-        let skip = RATE as usize;
+        let skip = RATE;
         let original = crossings(&input[skip..]);
         let up = crossings(&run(Effect::PitchUp, &input)[skip..]) as f32 / original as f32;
         let down = crossings(&run(Effect::PitchDown, &input)[skip..]) as f32 / original as f32;
@@ -285,7 +284,7 @@ mod tests {
 
     #[test]
     fn echo_repeats_after_its_delay() {
-        let mut input = vec![0.0; RATE as usize];
+        let mut input = vec![0.0; RATE];
         input[0] = 1.0;
         input[1] = 1.0;
         let output = run(Effect::Echo, &input);
@@ -301,7 +300,7 @@ mod tests {
 
     #[test]
     fn switching_effects_never_reallocates() {
-        let mut processor = Processor::new();
+        let mut processor = Processor::new(RATE_F);
         let capacity = processor.channels[0].delay.capacity();
         for effect in Effect::ALL {
             processor.set(effect);

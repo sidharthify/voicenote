@@ -1,0 +1,24 @@
+[package]
+name = "voicenote-mic"
+version = "0.1.0"
+edition = "2024"
+license = "GPL-3.0-or-later"
+description = "Mic plugin that voicenote adds its sounds through on Windows"
+publish = false
+
+[lib]
+name = "voicenote_mic"
+crate-type = ["cdylib"]
+
+[dependencies]
+serde = { version = "1", features = ["derive"] }
+
+[target."cfg(windows)".dependencies]
+windows = { version = "0.62", features = ["Win32_Media_Audio_Apo", "Win32_System_Com"] }
+windows-sys = { version = "0.61", features = [
+    "Win32_Security_Authorization",
+    "Win32_System_Memory",
+] }
+
+[target."cfg(windows)".dev-dependencies]
+windows-core = "0.62"

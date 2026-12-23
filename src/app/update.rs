@@ -12,7 +12,7 @@ use super::tasks::{
 use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, open_window, seconds};
 use crate::board::config::{self, Config};
 use crate::desktop::control::Request;
-use crate::desktop::{about, tray};
+use crate::desktop::{about, mic, tray};
 use crate::engine::{Command, Mode, Output, Span};
 use crate::tools::download;
 use crate::tools::install::Feature;
@@ -244,7 +244,23 @@ impl super::App {
                     engine.set_volume(output, volume);
                 }
             }
-            Message::Mics(mics) => self.mics = mics,
+            Message::Mics(mics) => {
+                self.mics = mics;
+                self.mic_state = mic::state(&self.mics);
+            }
+            Message::ChangeMic(change) => {
+                self.mic_busy = true;
+                let work = move || mic::change(change).map_err(|error| format!("{error:#}"));
+                return Task::perform(off_thread(work), Message::MicChanged);
+            }
+            Message::MicChanged(changed) => {
+                self.mic_busy = false;
+                self.mic_state = mic::state(&self.mics);
+                if let Err(error) = changed {
+                    let text = format!("Couldn't change your mic. {error}");
+                    self.notice = Some(Notice::plain(text));
+                }
+            }
             Message::SetMic(name) => {
                 if let Ok(engine) = &self.engine {
                     engine.use_mic(Some(name.clone()));

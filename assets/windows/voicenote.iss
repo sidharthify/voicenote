@@ -29,5 +29,9 @@ Source: "..\..\target\release\voicenote.exe"; DestDir: "{app}"; Flags: ignorever
 Name: "{autoprograms}\voicenote"; Filename: "{app}\voicenote.exe"
 Name: "{autodesktop}\voicenote"; Filename: "{app}\voicenote.exe"; Tasks: desktopicon
 
+; asks for admin rights only if the mic was ever set up
+[UninstallRun]
+Filename: "{app}\voicenote.exe"; Parameters: "mic-remove"; RunOnceId: "mic"
+
 [Run]
 Filename: "{app}\voicenote.exe"; Description: "{cm:LaunchProgram,voicenote}"; Flags: nowait postinstall skipifsilent

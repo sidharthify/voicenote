@@ -2,12 +2,13 @@
 
 use rtrb::Consumer;
 
+use super::clip::RATE;
 use super::effects::{Effect, Processor};
 
 // the real mic's samples on their way into the to mic stream, and the effect
-// to put on them. on linux they only arrive while an effect is on, since the
-// mic is otherwise linked straight into the virtual mic, and an empty queue
-// just mixes in silence. on windows the mic always comes through here.
+// to put on them. they only arrive while an effect is on, since the mic is
+// otherwise linked straight into the virtual mic, and an empty queue just mixes
+// in silence.
 pub struct MicIn {
     input: Consumer<f32>,
     effects: Consumer<Effect>,
@@ -20,7 +21,7 @@ impl MicIn {
         Self {
             input,
             effects,
-            processor: Processor::new(),
+            processor: Processor::new(RATE as f32),
             scratch: vec![0.0; most_samples],
         }
     }

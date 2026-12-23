@@ -5245,7 +5245,18 @@ dependencies = [
  "tray-icon",
  "ureq",
  "windows-sys 0.61.2",
+ "winreg",
  "zbus 5.19.0",
+]
+
+[[package]]
+name = "voicenote-mic"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "windows 0.62.2",
+ "windows-core 0.62.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

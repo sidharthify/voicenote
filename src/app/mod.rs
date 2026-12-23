@@ -19,7 +19,7 @@ use crate::board::{TalkKey, Trigger};
 use crate::desktop::control::{self, Names, Request, Serve};
 use crate::desktop::hotkeys::{self as global, Binding, Hotkeys};
 use crate::desktop::talk::{self as push_to_talk, Talk};
-use crate::desktop::{about, tray};
+use crate::desktop::{about, mic, tray};
 use crate::engine::clip::{CHANNELS, RATE, Samples};
 use crate::engine::edit::Edge;
 use crate::engine::effects::Effect;
@@ -50,6 +50,7 @@ const AUDIO: &[&str] = &[
     "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "caf", "mka",
 ];
 const VIDEO: &[&str] = &["mp4", "m4v", "mov", "mkv", "webm"];
+const MIC_MISSING: &str = "Others can't hear your sounds until voicenote is added to your mic. It needs admin rights, restarts audio and lets Windows load unsigned audio plugins.";
 const UNDO_TIME: Duration = Duration::from_secs(4);
 
 pub fn run() -> iced::Result {
@@ -180,6 +181,8 @@ pub enum Message {
     SetVolume(Output, f32),
     Mics(Mics),
     SetMic(String),
+    ChangeMic(mic::Change),
+    MicChanged(Result<(), String>),
     SetEffect(Effect),
     PickAudioFolder,
     AudioFolder(Option<PathBuf>),
@@ -261,20 +264,16 @@ struct LinkState {
     error: Option<String>,
 }
 
-// why the engine didn't start, and a link to what's missing when that's why.
-struct Failed {
-    text: String,
-    get: Option<(String, &'static str)>,
-}
-
 pub struct App {
     config_path: PathBuf,
     board: Board,
     audio: HashMap<u64, Audio>,
     playing: HashMap<u64, Playing>,
-    engine: Result<Engine, Failed>,
+    engine: Result<Engine, String>,
     mic: Option<String>,
     mics: Mics,
+    mic_state: mic::State,
+    mic_busy: bool,
     effect: Effect,
     audio_folder: Option<PathBuf>,
     mic_volume: f32,
@@ -374,6 +373,8 @@ impl App {
             engine,
             mic: config.mic,
             mics: Mics::default(),
+            mic_state: mic::State::BuiltIn,
+            mic_busy: false,
             effect: config.effect,
             audio_folder: config.audio_folder,
             mic_volume: config.mic_volume,
@@ -436,17 +437,17 @@ impl App {
             fonts,
         ));
         if let Err(failed) = &self.engine {
-            let text = format!("Sounds won't play. {}", failed.text);
-            let get = failed
-                .get
-                .as_ref()
-                .map(|(label, url)| (label.as_str(), Message::Open((*url).into())));
-            layout = layout.push(ui::banner(
-                text,
-                get.into_iter().chain([("Retry", Message::Retry)]),
-                None,
-                fonts,
-            ));
+            let text = format!("Sounds won't play. {failed}");
+            let retry = [("Retry", Message::Retry)];
+            layout = layout.push(ui::banner(text, retry, None, fonts));
+        } else if self.mic_state == mic::State::Missing {
+            let set_up = ("Set up mic", Message::ChangeMic(mic::Change::Add));
+            let (text, action) = if self.mic_busy {
+                ("Setting up your mic. Audio stops for a moment.", None)
+            } else {
+                (MIC_MISSING, Some(set_up))
+            };
+            layout = layout.push(ui::banner(text.to_owned(), action, None, fonts));
         }
         if self.dragging {
             let text = "Drop it to add it to the board".to_owned();
@@ -522,6 +523,8 @@ impl App {
                 font: &self.font,
                 families: &self.families,
                 font_note: self.font_note.as_deref(),
+                mic: self.mic_state,
+                mic_busy: self.mic_busy,
                 keep_in_tray: self.keep_in_tray,
                 tray_missing: self.keep_in_tray && self.tray.is_none(),
                 contributors: self.contributors.as_ref(),
