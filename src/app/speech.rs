@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
@@ -87,23 +88,32 @@ impl App {
     }
 }
 
-fn ready(text: &str) -> Result<Spoken> {
+fn say(text: &str) -> Result<PathBuf> {
     let path = dirs::cache_dir()
         .unwrap_or_default()
         .join("voicenote/speech.wav");
     speech::speak(text, &path)?;
-    let samples = clip::decode(&path)?;
+    Ok(path)
+}
+
+fn ready(text: &str) -> Result<Spoken> {
+    let samples = clip::decode(&say(text)?)?;
     let gain = clip::gain(&samples)?;
     Ok(Spoken::Ready(samples, gain))
 }
 
+// windows is the strict one about what a file name can have in it.
 fn saved(text: &str, dir: &Path) -> Result<Spoken> {
     let name: String = text
         .chars()
-        .filter(|character| !matches!(character, '/' | '\\' | '\0'))
+        .filter(|&character| !character.is_control() && !r#"/\<>:"|?*"#.contains(character))
         .take(40)
         .collect();
-    let path = free_path(dir, &name)?;
-    speech::speak(text, &path)?;
+    let name = match name.trim() {
+        "" => "Speech",
+        name => name,
+    };
+    let path = free_path(dir, name)?;
+    fs::copy(say(text)?, &path)?;
     Ok(Spoken::Saved(path))
 }
