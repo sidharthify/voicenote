@@ -130,6 +130,10 @@ pub enum Message {
     CloseSpeech,
     Picked(Vec<PathBuf>),
     Dropped(PathBuf),
+    OpenSearch,
+    SearchInput(String),
+    PressFound,
+    CloseSearch,
     Loaded(u64, Audio, Option<f32>),
     Press(u64),
     Release(u64),
@@ -274,6 +278,7 @@ pub struct App {
     hovered: Option<u64>,
     panel: bool,
     add_menu: bool,
+    search: Option<String>,
     link: Option<LinkState>,
     speech: Option<SpeechState>,
     editor: Option<EditorState>,
@@ -366,6 +371,7 @@ impl App {
             hovered: None,
             panel: false,
             add_menu: false,
+            search: None,
             link: None,
             speech: None,
             editor: None,
@@ -437,6 +443,16 @@ impl App {
                 .view(),
             );
         }
+        if let Some(words) = &self.search {
+            layout = layout.push(
+                ui::Search {
+                    words,
+                    found: self.shown().count(),
+                    fonts,
+                }
+                .view(),
+            );
+        }
         if let Some(notice) = &self.notice {
             let undo = (notice.removed > 0).then_some(("Undo", Message::Undo(notice.removed)));
             let close = Some(Message::Dismiss);
@@ -479,8 +495,12 @@ impl App {
             .view()
         } else if self.board.clips.is_empty() {
             ui::empty(fonts)
+        } else if let Some(words) = &self.search
+            && self.shown().next().is_none()
+        {
+            ui::no_match(words, fonts)
         } else {
-            let pads = self.board.clips.iter().map(|clip| self.pad(clip)).collect();
+            let pads = self.shown().map(|clip| self.pad(clip)).collect();
             ui::board(pads, self.board_width())
         };
         let panel = self
@@ -586,6 +606,15 @@ impl App {
             Some(Audio::Broken) => Status::Broken,
             None => Status::Loading,
         }
+    }
+
+    // the pads on screen, which is all of them until a search narrows it down.
+    fn shown(&self) -> impl Iterator<Item = &Clip> {
+        let words = self.search.as_deref().unwrap_or_default().to_lowercase();
+        self.board
+            .clips
+            .iter()
+            .filter(move |clip| clip.name.to_lowercase().contains(&words))
     }
 }
 

@@ -36,6 +36,13 @@ pub fn top_bar<'a>(
         volume(Icon::Volume, you, monitor_volume, Output::Monitor, fonts),
         space().width(if narrow { Length::Shrink } else { Length::Fill }),
         tool(
+            Icon::Search,
+            None,
+            "Find a sound  Ctrl+F",
+            Message::OpenSearch,
+            fonts,
+        ),
+        tool(
             Icon::Replay,
             (!compact).then_some("Replay"),
             "Saves the last 40 seconds of desktop audio as a pad",

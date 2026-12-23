@@ -86,6 +86,29 @@ impl super::App {
             Message::CloseSpeech => self.speech = None,
             Message::Picked(paths) => return self.add(paths),
             Message::Dropped(path) => return self.add(vec![path]),
+            Message::OpenSearch => {
+                self.settings = false;
+                self.search.get_or_insert_default();
+                return operation::focus(ui::SEARCH_FIELD)
+                    .chain(operation::select_all(ui::SEARCH_FIELD));
+            }
+            Message::SearchInput(words) => {
+                self.search = Some(words);
+                let first = self.shown().next().map(|clip| clip.id);
+                if let Some(id) = first {
+                    self.select(id);
+                }
+            }
+            Message::PressFound => {
+                let found = self
+                    .shown()
+                    .map(|clip| clip.id)
+                    .find(|&id| self.selected == Some(id));
+                if let Some(id) = found {
+                    self.play(id);
+                }
+            }
+            Message::CloseSearch => self.search = None,
             Message::Loaded(id, audio, gain) => {
                 if let Some(clip) = self.board.get_mut(id)
                     && clip.gain.is_none()
@@ -295,6 +318,8 @@ impl super::App {
                     self.link = None;
                 } else if self.speech.is_some() {
                     self.speech = None;
+                } else if self.search.is_some() {
+                    self.search = None;
                 } else if self.settings {
                     self.settings = false;
                 } else if self.panel {
@@ -380,6 +405,7 @@ impl super::App {
         if let Some(&first) = ids.first() {
             self.selected = Some(first);
             self.settings = false;
+            self.search = None;
             self.save();
         }
         Task::batch(ids.iter().filter_map(|&id| self.board.get(id)).map(load))
@@ -472,11 +498,12 @@ impl super::App {
     }
 
     pub(super) fn neighbour(&self, step: isize) -> Option<u64> {
-        let index = match self.selected.and_then(|id| self.board.index(id)) {
+        let ids: Vec<u64> = self.shown().map(|clip| clip.id).collect();
+        let index = match ids.iter().position(|&id| self.selected == Some(id)) {
             Some(index) => index.checked_add_signed(step)?,
             None => 0,
         };
-        self.board.clips.get(index).map(|clip| clip.id)
+        ids.get(index).copied()
     }
 
     pub(super) fn progress(&self, id: u64) -> Option<f32> {

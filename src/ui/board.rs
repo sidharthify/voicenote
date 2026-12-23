@@ -5,12 +5,15 @@ use iced::widget::{Column, Row, button, column, container, mouse_area, row, spac
 use iced::{Alignment, Element, Length, mouse};
 
 use super::{
-    BODY, GAP, Icon, MODES, NAME, PAD_HEIGHT, PAD_WIDTH, PADDING, SMALL, icon, labeled, scroll, tip,
+    BODY, GAP, Icon, MODES, NAME, PAD_HEIGHT, PAD_WIDTH, PADDING, SMALL, close, icon, input,
+    labeled, scroll, sheet, tip,
 };
 use crate::app::Message;
 use crate::board::Clip;
 use crate::engine::Mode;
 use crate::ui::theme::{self, Fonts, PadState, Tone};
+
+pub const SEARCH_FIELD: &str = "search";
 
 const NAME_LINE: f32 = 1.3;
 // two lines of the narrowest pad hold about this many characters.
@@ -42,6 +45,45 @@ pub fn empty<'a>(fonts: Fonts) -> Element<'a, Message> {
         .spacing(8),
     ]
     .spacing(12)
+    .padding(PADDING * 2.0)
+    .into()
+}
+
+pub struct Search<'a> {
+    pub words: &'a str,
+    pub found: usize,
+    pub fonts: Fonts,
+}
+
+impl<'a> Search<'a> {
+    pub fn view(self) -> Element<'a, Message> {
+        let fonts = self.fonts;
+        let field = input("Find a sound", self.words, SEARCH_FIELD, fonts)
+            .on_input(Message::SearchInput)
+            .on_submit(Message::PressFound);
+        let hint = if self.found == 0 {
+            "No matches"
+        } else {
+            "Enter plays it"
+        };
+        let hint = text(hint)
+            .size(SMALL)
+            .font(fonts.regular)
+            .style(theme::text(Tone::Muted));
+        let line = row![field, hint, close(Message::CloseSearch, fonts)]
+            .spacing(12)
+            .align_y(Alignment::Center);
+        sheet(line)
+    }
+}
+
+pub fn no_match<'a>(words: &str, fonts: Fonts) -> Element<'a, Message> {
+    container(
+        text(format!("No sound has \u{201c}{words}\u{201d} in its name"))
+            .size(NAME)
+            .font(fonts.regular)
+            .style(theme::text(Tone::Muted)),
+    )
     .padding(PADDING * 2.0)
     .into()
 }

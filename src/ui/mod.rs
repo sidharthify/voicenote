@@ -20,7 +20,7 @@ pub mod theme;
 
 pub use add::{LINK_FIELD, Link, add_menu};
 pub use bar::{banner, status_bar, top_bar};
-pub use board::{Pad, Status, board, columns, empty};
+pub use board::{Pad, SEARCH_FIELD, Search, Status, board, columns, empty, no_match};
 pub use editor::Editor;
 pub use panel::{NAME_FIELD, Panel};
 pub use settings::Settings;
@@ -54,6 +54,7 @@ pub enum Icon {
     Volume,
     Close,
     Replay,
+    Search,
 }
 
 fn icon<'a>(icon: Icon, size: f32, tone: Tone) -> Element<'a, Message> {
@@ -66,6 +67,7 @@ fn icon<'a>(icon: Icon, size: f32, tone: Tone) -> Element<'a, Message> {
         Icon::Volume => include_bytes!("../../assets/icons/volume-2.svg"),
         Icon::Close => include_bytes!("../../assets/icons/x.svg"),
         Icon::Replay => include_bytes!("../../assets/icons/rotate-ccw.svg"),
+        Icon::Search => include_bytes!("../../assets/icons/search.svg"),
     };
     svg(svg::Handle::from_memory(bytes))
         .width(size)
