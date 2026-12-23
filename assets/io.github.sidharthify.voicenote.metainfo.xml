@@ -59,6 +59,11 @@
   </supports>
 
   <releases>
+    <release version="0.3.0" date="2026-12-23">
+      <description>
+        <p>voicenote downloads yt-dlp and Piper itself, video files become pads, Ctrl+F finds sounds, and clips take about half the memory. On Windows it adds itself to your own mic, so VB-Cable isn't needed anymore.</p>
+      </description>
+    </release>
     <release version="0.2.0" date="2026-12-19">
       <description>
         <p>Windows support, virtual sources like Easy Effects work as the mic, and long pad names stay inside their pad.</p>
