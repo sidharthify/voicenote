@@ -24,7 +24,8 @@ use crate::engine::clip::{CHANNELS, RATE, Samples};
 use crate::engine::edit::Edge;
 use crate::engine::effects::Effect;
 use crate::engine::{Engine, Mics, Mode, Output};
-use crate::tools::{self, download};
+use crate::tools::download;
+use crate::tools::install::{self, Feature};
 use crate::ui::theme::{Choice, FONT_FILES, FontChoice, Fonts};
 use crate::ui::{self, Status};
 use speech::{SpeechState, Spoken};
@@ -32,6 +33,7 @@ use speech::{SpeechState, Spoken};
 mod editor;
 mod hotkeys;
 mod keys;
+mod setup;
 mod speech;
 mod talk;
 mod tasks;
@@ -41,6 +43,7 @@ pub use editor::Save;
 use editor::{EditorState, Loaded};
 pub use hotkeys::{Capture, Target};
 use keys::runtime_event;
+pub use setup::Install;
 use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
 
 const AUDIO: &[&str] = &[
@@ -123,12 +126,13 @@ pub enum Message {
     CloseLink,
     OpenSpeech,
     SpeechInput(String),
-    DownloadVoice,
-    Voice(tools::speech::Event),
     Speak,
     SaveSpeech,
     Spoken(Result<Spoken, String>),
     CloseSpeech,
+    Install(Feature),
+    Installing(Feature, install::Event),
+    CloseSetup,
     Picked(Vec<PathBuf>),
     Dropped(PathBuf),
     Dragging(bool),
@@ -282,6 +286,8 @@ pub struct App {
     hovered: Option<u64>,
     panel: bool,
     add_menu: bool,
+    installs: [Install; 2],
+    setup: bool,
     dragging: bool,
     search: Option<String>,
     link: Option<LinkState>,
@@ -346,6 +352,9 @@ impl App {
             Task::perform(off_thread(families), Message::Families),
             custom_fonts(),
         ]));
+        let installs = Feature::ALL.map(Install::new);
+        let setup =
+            !config.setup_seen && installs.iter().any(|install| !install.missing.is_empty());
         let mut app = Self {
             config_path,
             board,
@@ -376,6 +385,8 @@ impl App {
             hovered: None,
             panel: false,
             add_menu: false,
+            installs,
+            setup,
             dragging: false,
             search: None,
             link: None,
@@ -430,7 +441,19 @@ impl App {
             let text = "Drop it to add it to the board".to_owned();
             layout = layout.push(ui::banner(text, None, None, fonts));
         }
-        if let Some(link) = &self.link {
+        if self.setup {
+            layout = layout.push(ui::setup(&self.installs, fonts));
+        }
+        if let Some(feature) = self.wanted() {
+            let close = match feature {
+                Feature::Links => Message::CloseLink,
+                Feature::Speech => Message::CloseSpeech,
+            };
+            layout = layout.push(ui::needs(self.install(feature), close, fonts));
+        }
+        if let Some(link) = &self.link
+            && self.install(Feature::Links).missing.is_empty()
+        {
             layout = layout.push(
                 ui::Link {
                     url: &link.url,
@@ -441,12 +464,13 @@ impl App {
                 .view(),
             );
         }
-        if let Some(state) = &self.speech {
+        if let Some(state) = &self.speech
+            && self.install(Feature::Speech).missing.is_empty()
+        {
             layout = layout.push(
                 ui::Speech {
                     text: &state.text,
-                    voice: state.voice,
-                    busy: state.busy,
+                    speaking: state.speaking,
                     error: state.error.as_deref(),
                     fonts,
                 }

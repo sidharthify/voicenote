@@ -9,6 +9,7 @@ use crate::ui;
 impl super::App {
     pub(super) fn shortcut(&self, event: keyboard::Event) -> Option<Message> {
         let selected = self.selected;
+        let wanted = self.wanted();
         let columns = ui::columns(self.board_width()) as isize;
         match event {
             keyboard::Event::KeyPressed {
@@ -31,6 +32,7 @@ impl super::App {
                 (Key::Named(Named::ArrowRight), false) => Message::Step(1),
                 (Key::Named(Named::ArrowUp), false) => Message::Step(-columns),
                 (Key::Named(Named::ArrowDown), false) => Message::Step(columns),
+                (Key::Named(Named::Enter), false) if wanted.is_some() => Message::Install(wanted?),
                 (Key::Named(Named::Enter | Named::Space), false) if !repeat => {
                     Message::Press(selected?)
                 }

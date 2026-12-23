@@ -14,7 +14,7 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --device=dri
-  # link import and the contributor list in settings
+  # link import, the piper download and the contributor list in settings
   - --share=network
   # makes the virtual mic and links the real mic into it
   - --filesystem=xdg-run/pipewire-0

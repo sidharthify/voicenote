@@ -15,6 +15,7 @@ mod board;
 mod editor;
 mod panel;
 mod settings;
+mod setup;
 mod speech;
 pub mod theme;
 
@@ -24,7 +25,8 @@ pub use board::{Pad, SEARCH_FIELD, Search, Status, board, columns, empty, no_mat
 pub use editor::Editor;
 pub use panel::{NAME_FIELD, Panel};
 pub use settings::Settings;
-pub use speech::{Busy, SPEECH_FIELD, Speech};
+pub use setup::{needs, setup};
+pub use speech::{SPEECH_FIELD, Speech};
 
 pub const PAD_WIDTH: f32 = 176.0;
 pub const PAD_HEIGHT: f32 = 92.0;

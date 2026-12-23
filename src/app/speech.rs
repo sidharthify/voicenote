@@ -10,8 +10,9 @@ use super::tasks::{free_path, off_thread};
 use super::{App, Message, Playing, seconds};
 use crate::engine::clip::{self, Samples};
 use crate::engine::{Command, Mode, Span};
-use crate::tools::speech::{self, Event};
-use crate::ui::{self, Busy};
+use crate::tools::install::Feature;
+use crate::tools::speech;
+use crate::ui;
 
 // spoken lines aren't pads, so they get an id no pad will ever have.
 const SPEECH: u64 = u64::MAX;
@@ -19,8 +20,7 @@ const SPEECH: u64 = u64::MAX;
 #[derive(Default)]
 pub struct SpeechState {
     pub text: String,
-    pub voice: bool,
-    pub busy: Option<Busy>,
+    pub speaking: bool,
     pub error: Option<String>,
 }
 
@@ -33,34 +33,9 @@ pub enum Spoken {
 impl App {
     pub(super) fn open_speech(&mut self) -> Task<Message> {
         self.add_menu = false;
-        self.speech.get_or_insert_default().voice = speech::has_voice();
+        self.check(Feature::Speech);
+        self.speech.get_or_insert_default();
         operation::focus(ui::SPEECH_FIELD)
-    }
-
-    pub(super) fn download_voice(&mut self) -> Task<Message> {
-        let Some(state) = &mut self.speech else {
-            return Task::none();
-        };
-        state.busy = Some(Busy::Voice(0.0));
-        state.error = None;
-        Task::run(speech::download_voice(), Message::Voice)
-    }
-
-    pub(super) fn voice_event(&mut self, event: Event) {
-        let Some(state) = &mut self.speech else {
-            return;
-        };
-        match event {
-            Event::Progress(progress) => state.busy = Some(Busy::Voice(progress)),
-            Event::Done => {
-                state.busy = None;
-                state.voice = true;
-            }
-            Event::Failed(error) => {
-                state.busy = None;
-                state.error = Some(error);
-            }
-        }
     }
 
     // saying a line plays it straight into the mic. saving keeps it as a pad
@@ -71,10 +46,10 @@ impl App {
             return Task::none();
         };
         let text = state.text.trim().to_owned();
-        if text.is_empty() || state.busy.is_some() {
+        if text.is_empty() || state.speaking {
             return Task::none();
         }
-        state.busy = Some(Busy::Speaking);
+        state.speaking = true;
         state.error = None;
         let work = move || {
             let spoken = if save {
@@ -89,7 +64,7 @@ impl App {
 
     pub(super) fn spoken(&mut self, spoken: Result<Spoken, String>) -> Task<Message> {
         if let Some(state) = &mut self.speech {
-            state.busy = None;
+            state.speaking = false;
             state.error = spoken.as_ref().err().cloned();
         }
         match spoken {

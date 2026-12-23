@@ -13,6 +13,7 @@ use crate::desktop::control::Request;
 use crate::desktop::{about, tray};
 use crate::engine::{Command, Mode, Output, Span};
 use crate::tools::download;
+use crate::tools::install::Feature;
 use crate::ui;
 use crate::ui::theme::{DEFAULT_FAMILY, FontChoice, Fonts};
 
@@ -31,6 +32,7 @@ impl super::App {
             Message::ToggleAddMenu => self.add_menu = !self.add_menu,
             Message::OpenLink => {
                 self.add_menu = false;
+                self.check(Feature::Links);
                 let link = self.link.get_or_insert_default();
                 let paste = if link.url.is_empty() {
                     clipboard::read().map(Message::PasteLink)
@@ -96,12 +98,13 @@ impl super::App {
                     state.error = None;
                 }
             }
-            Message::DownloadVoice => return self.download_voice(),
-            Message::Voice(event) => self.voice_event(event),
             Message::Speak => return self.speak(false),
             Message::SaveSpeech => return self.speak(true),
             Message::Spoken(spoken) => return self.spoken(spoken),
             Message::CloseSpeech => self.speech = None,
+            Message::Install(feature) => return self.start_install(feature),
+            Message::Installing(feature, event) => return self.install_event(feature, event),
+            Message::CloseSetup => self.close_setup(),
             Message::Picked(paths) => return self.add(paths),
             Message::Dropped(path) => {
                 self.dragging = false;
@@ -348,6 +351,8 @@ impl super::App {
                     self.speech = None;
                 } else if self.search.is_some() {
                     self.search = None;
+                } else if self.setup {
+                    self.close_setup();
                 } else if self.settings {
                     self.settings = false;
                 } else if self.panel {
@@ -585,6 +590,7 @@ impl super::App {
             theme: self.theme.to_string(),
             font: self.font.0.clone(),
             tray: self.keep_in_tray,
+            setup_seen: !self.setup,
             stop_hotkey: self.stop_hotkey.clone(),
             replay_hotkey: self.replay_hotkey.clone(),
             talk_key: self.talk_key.clone(),

@@ -1,14 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::Stdio;
 use std::thread;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
-use super::{missing, on_path};
+use super::{command, find, managed, on_path};
+
+const UPDATE_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
 #[derive(Clone, Debug)]
 pub enum Event {
@@ -42,23 +46,40 @@ pub fn start(url: String, dir: PathBuf) -> UnboundedReceiver<Event> {
     receiver
 }
 
+// sites change all the time and an old yt-dlp stops working with them, so the
+// copy voicenote downloaded updates itself once it's a week old. the import
+// still goes ahead with the old one when that fails.
+fn update(program: &Path) {
+    let old = program
+        .metadata()
+        .and_then(|metadata| metadata.modified())
+        .is_ok_and(|modified| modified.elapsed().is_ok_and(|age| age > UPDATE_AFTER));
+    if old && program == managed("yt-dlp") {
+        let _ = command(program).arg("-U").output();
+    }
+}
+
 // yt-dlp prints a percentage per line while it downloads and the final file
 // path once it's done. with ffmpeg around it also converts to flac, which
 // always decodes. without it, m4a is the format the decoder reads directly.
 fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf> {
-    std::fs::create_dir_all(dir)?;
-    let mut command = Command::new("yt-dlp");
+    fs::create_dir_all(dir)?;
+    let program = find("yt-dlp").context("yt-dlp isn't installed")?;
+    update(&program);
+    let mut command = command(program);
     command
         .args([
             "--no-playlist",
             "--newline",
+            "--encoding",
+            "utf-8",
             "--print",
             "after_move:filepath",
         ])
         .args(["--progress-template", "download:%(progress._percent_str)s"])
         .arg("-o")
         .arg(dir.join("%(title).80B [%(id)s].%(ext)s"));
-    if on_path("ffmpeg") {
+    if on_path("ffmpeg").is_some() {
         command.args(["-x", "--audio-format", "flac"]);
     } else {
         command.args(["-f", "bestaudio[ext=m4a]/bestaudio"]);
@@ -67,8 +88,7 @@ fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf
         .arg(url)
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .spawn()
-        .map_err(|error| missing("yt-dlp", error))?;
+        .spawn()?;
 
     let mut stderr = child.stderr.take().context("no stderr")?;
     let errors = thread::spawn(move || {
