@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
+use std::ffi::OsStr;
 use std::fs;
 use std::io::{BufRead, BufReader, Read};
 use std::path::{Path, PathBuf};
@@ -11,6 +12,7 @@ use anyhow::{Context, Result, bail};
 use futures_channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 
 use super::{command, find, managed, on_path};
+use crate::files::free_path;
 
 const UPDATE_AFTER: Duration = Duration::from_secs(7 * 24 * 60 * 60);
 
@@ -59,8 +61,8 @@ fn update(program: &Path) {
     }
 }
 
-// yt-dlp prints a percentage per line while it downloads and the final file
-// path once it's done. with ffmpeg around it also converts to flac, which
+// yt-dlp prints a percentage per line while it downloads, then the video's id
+// and the final file path once it's done. with ffmpeg around it also converts to flac, which
 // always decodes. without it, m4a is the format the decoder reads directly.
 fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf> {
     fs::create_dir_all(dir)?;
@@ -74,7 +76,7 @@ fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf
             "--encoding",
             "utf-8",
             "--print",
-            "after_move:filepath",
+            "after_move:%(id)s\t%(filepath)s",
         ])
         .args(["--progress-template", "download:%(progress._percent_str)s"])
         .arg("-o")
@@ -96,7 +98,7 @@ fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf
         let _ = stderr.read_to_string(&mut text);
         text
     });
-    let mut path = None;
+    let mut saved = None;
     for line in BufReader::new(child.stdout.take().context("no stdout")?).lines() {
         let line = line?;
         let line = line.trim();
@@ -107,8 +109,12 @@ fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf
             Some(Ok(percent)) => {
                 let _ = events.unbounded_send(Event::Progress(percent / 100.0));
             }
-            _ if !line.is_empty() => path = Some(PathBuf::from(line)),
-            _ => {}
+            _ => {
+                saved = line
+                    .split_once('\t')
+                    .map(|(id, path)| (id.to_owned(), PathBuf::from(path)))
+                    .or(saved);
+            }
         }
     }
     let status = child.wait()?;
@@ -121,13 +127,39 @@ fn run(url: &str, dir: &Path, events: &UnboundedSender<Event>) -> Result<PathBuf
             .map_or("yt-dlp failed", reason);
         bail!("{reason}");
     }
-    path.filter(|path| path.exists())
-        .context("yt-dlp didn't say where it saved the file")
+    let (id, path) = saved.context("yt-dlp didn't say where it saved the file")?;
+    drop_id(&path, &id)
+}
+
+// the id keeps two videos with the same title apart while they download, but
+// nobody wants it in the name of a pad.
+fn drop_id(path: &Path, id: &str) -> Result<PathBuf> {
+    let part = |part: Option<&OsStr>| part.unwrap_or_default().to_string_lossy().into_owned();
+    let stem = part(path.file_stem());
+    let title = stem.strip_suffix(&format!(" [{id}]")).unwrap_or(&stem);
+    let dir = path.parent().context("no download folder")?;
+    let clean = free_path(dir, title, &part(path.extension()))?;
+    fs::rename(path, &clean)?;
+    Ok(clean)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn drops_the_id_from_the_name() {
+        let dir = std::env::temp_dir().join("voicenote-drop-id");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("Song [live] [abc-1].m4a");
+        fs::write(&path, "").unwrap();
+        assert_eq!(
+            drop_id(&path, "abc-1").unwrap(),
+            dir.join("Song [live].m4a")
+        );
+        assert!(!path.exists());
+    }
 
     #[test]
     fn trims_yt_dlp_errors() {

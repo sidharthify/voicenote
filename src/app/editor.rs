@@ -5,11 +5,12 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use iced::Task;
 
-use super::tasks::{free_path, load, off_thread, write_wav};
+use super::tasks::{load, off_thread, write_wav};
 use super::{App, Audio, Message, Playing};
 use crate::engine::clip::{self, Samples};
 use crate::engine::edit::{Edge, Edit, peaks};
 use crate::engine::{Command, Mode};
+use crate::files::free_path;
 
 // the preview isn't a pad, so it gets an id no pad will ever have.
 const PREVIEW: u64 = u64::MAX - 1;
@@ -207,7 +208,7 @@ impl App {
 }
 
 fn write_edit(dir: &Path, name: &str, samples: &[i16]) -> Result<PathBuf> {
-    let path = free_path(dir, name)?;
+    let path = free_path(dir, name, "wav")?;
     write_wav(&path, samples)?;
     Ok(path)
 }

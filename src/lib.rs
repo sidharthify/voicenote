@@ -4,6 +4,7 @@ pub mod app;
 pub mod board;
 mod desktop;
 pub mod engine;
+mod files;
 mod tools;
 mod ui;
 

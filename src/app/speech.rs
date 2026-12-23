@@ -7,10 +7,11 @@ use anyhow::Result;
 use iced::Task;
 use iced::widget::operation;
 
-use super::tasks::{free_path, off_thread};
+use super::tasks::off_thread;
 use super::{App, Message, Playing, seconds};
 use crate::engine::clip::{self, Samples};
 use crate::engine::{Command, Mode, Span};
+use crate::files::free_path;
 use crate::tools::install::Feature;
 use crate::tools::speech;
 use crate::ui;
@@ -113,7 +114,7 @@ fn saved(text: &str, dir: &Path) -> Result<Spoken> {
         "" => "Speech",
         name => name,
     };
-    let path = free_path(dir, name)?;
+    let path = free_path(dir, name, "wav")?;
     fs::copy(say(text)?, &path)?;
     Ok(Spoken::Saved(path))
 }

@@ -13,6 +13,7 @@ use crate::desktop::tray;
 use crate::engine::clip::{self, CHANNELS, RATE};
 use crate::engine::effects::Effect;
 use crate::engine::{Engine, Missing, Output};
+use crate::files::free_path;
 use crate::ui::theme::DEFAULT_FAMILY;
 
 pub(super) fn start_tray() -> (Option<tray::Running>, Task<Message>) {
@@ -149,22 +150,9 @@ pub(super) fn save_replay(samples: &[i16], dir: &Path) -> Result<PathBuf> {
     if samples.is_empty() {
         anyhow::bail!("nothing has played since voicenote started");
     }
-    let path = free_path(dir, "Replay")?;
+    let path = free_path(dir, "Replay", "wav")?;
     write_wav(&path, samples)?;
     Ok(path)
-}
-
-// new audio is named after what it is, with a number when that name is taken,
-// so each file gives its pad a readable name and nothing gets overwritten.
-pub(super) fn free_path(dir: &Path, stem: &str) -> Result<PathBuf> {
-    fs::create_dir_all(dir)?;
-    (1..)
-        .map(|number| match number {
-            1 => dir.join(format!("{stem}.wav")),
-            _ => dir.join(format!("{stem} {number}.wav")),
-        })
-        .find(|path| !path.exists())
-        .context("no free file name")
 }
 
 pub(super) fn write_wav(path: &Path, samples: &[i16]) -> Result<()> {
