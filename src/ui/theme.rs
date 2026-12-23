@@ -177,6 +177,25 @@ pub fn quiet(theme: &Theme, status: button::Status) -> button::Style {
     control(background, palette.background.base.text, status)
 }
 
+const MAUVE: [Color; 2] = [
+    Color::from_rgb8(0x88, 0x39, 0xef),
+    Color::from_rgb8(0xcb, 0xa6, 0xf7),
+];
+
+// catppuccin's mauve isn't part of iced's palettes, so it's picked here for
+// light and dark themes.
+pub fn link(theme: &Theme, status: button::Status) -> button::Style {
+    let palette = theme.extended_palette();
+    let text_color = match status {
+        button::Status::Hovered | button::Status::Pressed => MAUVE[usize::from(palette.is_dark)],
+        _ => palette.background.base.text,
+    };
+    button::Style {
+        text_color,
+        ..button::Style::default()
+    }
+}
+
 // one of a few options, filled in when it's the one in use.
 pub fn option(chosen: bool) -> impl Fn(&Theme, button::Status) -> button::Style {
     move |theme, status| {

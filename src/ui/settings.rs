@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 
-use iced::widget::text::{Rich, Span};
-use iced::widget::{button, column, pick_list, rich_text, row, rule, space, span, text, toggler};
+use iced::widget::{
+    Row, button, column, pick_list, rich_text, row, rule, space, span, text, toggler,
+};
 use iced::{Alignment, Element, Length};
 
 use super::{BODY, NAME, PADDING, SMALL, TITLE, hotkey_row, scroll};
@@ -49,15 +50,6 @@ impl<'a> Settings<'a> {
             .spacing(16)
             .align_y(Alignment::Center)
         };
-        let link = move |label: String, url: String| -> Span<'a, String> {
-            span(label).font(fonts.medium).underline(true).link(url)
-        };
-        let line = move |spans: Vec<Span<'a, String>>| -> Rich<'a, String, Message> {
-            rich_text(spans)
-                .size(BODY)
-                .font(fonts.regular)
-                .on_link_click(Message::Open)
-        };
         let muted = |line: &'a str| -> Element<'a, Message> {
             text(line)
                 .size(SMALL)
@@ -96,15 +88,14 @@ impl<'a> Settings<'a> {
 
         let about = column![
             text("About").size(NAME).font(fonts.medium),
-            line(vec![
-                span(format!("voicenote {}, made by ", env!("CARGO_PKG_VERSION"))),
-                link(about::AUTHOR.to_owned(), self.author_link.to_owned()),
-            ]),
-            line(vec![link(
-                "Source code on GitHub".to_owned(),
-                about::REPO.to_owned(),
-            )]),
-            line(contributors(self.contributors, link)).style(theme::text(Tone::Muted)),
+            row![
+                text(format!("voicenote {}, made by ", env!("CARGO_PKG_VERSION")))
+                    .size(BODY)
+                    .font(fonts.regular),
+                link(about::AUTHOR, self.author_link.to_owned(), fonts),
+            ],
+            link("Source code on GitHub", about::REPO.to_owned(), fonts),
+            contributors(self.contributors, fonts),
         ]
         .spacing(8);
 
@@ -201,26 +192,41 @@ impl<'a> Settings<'a> {
     }
 }
 
+fn link<'a>(label: &'a str, url: String, fonts: Fonts) -> Element<'a, Message> {
+    let label: Element<'a, Message> = rich_text![span::<(), _>(label).underline(true)]
+        .size(BODY)
+        .font(fonts.medium)
+        .into();
+    button(label)
+        .padding(0)
+        .style(theme::link)
+        .on_press(Message::Open(url))
+        .into()
+}
+
 fn contributors<'a>(
     contributors: Option<&'a Result<Vec<String>, String>>,
-    link: impl Fn(String, String) -> Span<'a, String>,
-) -> Vec<Span<'a, String>> {
-    match contributors {
-        None => vec![span("Loading contributors")],
-        Some(Err(_)) => vec![span("Couldn't load contributors from GitHub")],
-        Some(Ok(logins)) if logins.is_empty() => vec![span("No other contributors yet")],
-        Some(Ok(logins)) => {
-            let names = logins
-                .iter()
-                .map(|login| link(login.clone(), about::profile(login)));
-            let mut spans = vec![span("Contributors: ")];
-            for (index, name) in names.enumerate() {
-                if index > 0 {
-                    spans.push(span(", "));
-                }
-                spans.push(name);
-            }
-            spans
-        }
-    }
+    fonts: Fonts,
+) -> Element<'a, Message> {
+    let muted = |words: &'a str| {
+        text(words)
+            .size(BODY)
+            .font(fonts.regular)
+            .style(theme::text(Tone::Muted))
+    };
+    let logins = match contributors {
+        None => return muted("Loading contributors").into(),
+        Some(Err(_)) => return muted("Couldn't load contributors from GitHub").into(),
+        Some(Ok(logins)) if logins.is_empty() => return muted("No other contributors yet").into(),
+        Some(Ok(logins)) => logins,
+    };
+    let names = logins
+        .iter()
+        .map(|login| link(login, about::profile(login), fonts));
+    Row::new()
+        .push(muted("Contributors"))
+        .extend(names)
+        .spacing(10)
+        .wrap()
+        .into()
 }
