@@ -44,7 +44,7 @@ use keys::runtime_event;
 use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
 
 const AUDIO: &[&str] = &[
-    "wav", "mp3", "ogg", "oga", "flac", "m4a", "aac", "caf", "mka", "webm",
+    "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "caf", "mka", "webm",
 ];
 const UNDO_TIME: Duration = Duration::from_secs(4);
 const COMPACT_WIDTH: f32 = 980.0;

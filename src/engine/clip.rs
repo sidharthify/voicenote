@@ -2,21 +2,31 @@
 
 use std::fs::File;
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result};
 use ebur128::{EbuR128, Mode};
 use rubato::audioadapter_buffers::direct::InterleavedSlice;
 use rubato::{Fft, FixedSync, Resampler};
+use symphonia::core::codecs::registry::CodecRegistry;
 use symphonia::core::errors::Error;
 use symphonia::core::formats::TrackType;
 use symphonia::core::formats::probe::Hint;
 use symphonia::core::io::MediaSourceStream;
+use symphonia_adapter_libopus::OpusDecoder;
 
 pub const RATE: u32 = 48_000;
 pub const CHANNELS: usize = 2;
 
 const TARGET_LUFS: f64 = -16.0;
+
+// symphonia has no opus decoder of its own, so libopus fills in.
+static CODECS: LazyLock<CodecRegistry> = LazyLock::new(|| {
+    let mut codecs = CodecRegistry::new();
+    symphonia::default::register_enabled_codecs(&mut codecs);
+    codecs.register_audio_decoder::<OpusDecoder>();
+    codecs
+});
 
 // clips are kept as interleaved stereo at the graph rate, so a mixer only
 // ever copies samples and never converts anything in the audio callback.
@@ -62,8 +72,7 @@ fn read(path: &Path) -> Result<(Vec<f32>, usize, u32)> {
         .as_ref()
         .and_then(|params| params.audio())
         .context("no audio track")?;
-    let mut decoder =
-        symphonia::default::get_codecs().make_audio_decoder(params, &Default::default())?;
+    let mut decoder = CODECS.make_audio_decoder(params, &Default::default())?;
 
     let mut samples = Vec::new();
     let mut packet_samples = Vec::new();

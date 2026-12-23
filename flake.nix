@@ -7,7 +7,7 @@
     let
       system = "x86_64-linux";
       pkgs = nixpkgs.legacyPackages.${system};
-      nativeBuildInputs = [ pkgs.pkg-config pkgs.rustPlatform.bindgenHook ];
+      nativeBuildInputs = [ pkgs.cmake pkgs.pkg-config pkgs.rustPlatform.bindgenHook ];
       buildInputs = [ pkgs.pipewire pkgs.aws-lc ];
       # winit and wgpu dlopen these at runtime instead of linking them
       runtimeLibs = with pkgs; [
@@ -31,6 +31,7 @@
         cargoLock.lockFile = ./Cargo.lock;
         inherit buildInputs;
         nativeBuildInputs = nativeBuildInputs ++ [ pkgs.makeWrapper ];
+        dontUseCmakeConfigure = true;
         postInstall = ''
           install -Dm644 assets/io.github.sidharthify.voicenote.desktop -t $out/share/applications
           install -Dm644 assets/io.github.sidharthify.voicenote.metainfo.xml -t $out/share/metainfo
