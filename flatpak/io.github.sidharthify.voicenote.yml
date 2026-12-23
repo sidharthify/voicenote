@@ -21,6 +21,7 @@ finish-args:
   # sounds dropped onto the window are read from where they are
   - --filesystem=xdg-music:ro
   - --filesystem=xdg-download:ro
+  - --filesystem=xdg-videos:ro
   - --talk-name=org.kde.StatusNotifierWatcher
 
 modules:

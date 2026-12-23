@@ -6,7 +6,9 @@ use iced::widget::operation;
 use iced::{Task, clipboard, font, window};
 
 use super::editor;
-use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
+use super::tasks::{
+    convert, is_video, load, off_thread, pick, pick_font, save_replay, start_engine, start_tray,
+};
 use super::{Audio, Capture, Message, Notice, Playing, UNDO_TIME, seconds, window_settings};
 use crate::board::config::{self, Config};
 use crate::desktop::control::Request;
@@ -149,6 +151,13 @@ impl super::App {
                     self.save();
                 }
                 self.audio.insert(id, audio);
+            }
+            Message::Converted(id, Ok(path)) => return self.replace(id, path),
+            Message::Converted(id, Err(error)) => {
+                self.audio.insert(id, Audio::Broken);
+                self.notice = Some(Notice::plain(format!(
+                    "Couldn't get the audio out of that video. {error}"
+                )));
             }
             Message::Press(id) => {
                 self.select(id);
@@ -433,6 +442,8 @@ impl super::App {
         Task::none()
     }
 
+    // a video's pad shows up right away and moves over to the extracted audio
+    // once that's written.
     pub(super) fn add(&mut self, paths: Vec<PathBuf>) -> Task<Message> {
         let ids: Vec<u64> = paths.into_iter().map(|path| self.board.add(path)).collect();
         if let Some(&first) = ids.first() {
@@ -441,7 +452,27 @@ impl super::App {
             self.search = None;
             self.save();
         }
-        Task::batch(ids.iter().filter_map(|&id| self.board.get(id)).map(load))
+        Task::batch(ids.into_iter().map(|id| self.bring_in(id)))
+    }
+
+    fn bring_in(&self, id: u64) -> Task<Message> {
+        match self.board.get(id) {
+            Some(clip) if is_video(&clip.path) => convert(clip, self.audio_dir("converted")),
+            Some(clip) => load(clip),
+            None => Task::none(),
+        }
+    }
+
+    // points a pad at a different file and keeps everything else about it.
+    pub(super) fn replace(&mut self, id: u64, path: PathBuf) -> Task<Message> {
+        let Some(clip) = self.board.get_mut(id) else {
+            return Task::none();
+        };
+        clip.path = path;
+        clip.gain = None;
+        self.audio.remove(&id);
+        self.save();
+        self.bring_in(id)
     }
 
     // the name field edits the pad as you type, so its name is tidied once the

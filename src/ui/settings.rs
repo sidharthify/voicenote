@@ -189,7 +189,9 @@ impl<'a> Settings<'a> {
             .align_y(Alignment::Center)
             .into(),
         ))
-        .push(muted("Downloads, replays, saved speech and edits go here."))
+        .push(muted(
+            "Downloads, replays, saved speech, edits and audio from videos go here.",
+        ))
         .push(rule::horizontal(1))
         .push(about)
         .spacing(20)

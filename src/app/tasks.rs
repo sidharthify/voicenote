@@ -7,7 +7,7 @@ use anyhow::{Context, Result};
 use iced::futures::channel::oneshot;
 use iced::{Task, font};
 
-use super::{AUDIO, Audio, Failed, Message};
+use super::{AUDIO, Audio, Failed, Message, VIDEO};
 use crate::board::Clip;
 use crate::desktop::tray;
 use crate::engine::clip::{self, CHANNELS, RATE};
@@ -65,10 +65,36 @@ pub(super) fn decode(path: &Path, gain: Option<f32>) -> (Audio, Option<f32>) {
     }
 }
 
+pub(super) fn is_video(path: &Path) -> bool {
+    path.extension()
+        .and_then(|extension| extension.to_str())
+        .is_some_and(|extension| {
+            VIDEO
+                .iter()
+                .any(|video| video.eq_ignore_ascii_case(extension))
+        })
+}
+
+pub(super) fn convert(clip: &Clip, dir: PathBuf) -> Task<Message> {
+    let (id, video) = (clip.id, clip.path.clone());
+    let work = move || extract(&video, &dir).map_err(|error| format!("{error:#}"));
+    Task::perform(off_thread(work), move |converted| {
+        Message::Converted(id, converted)
+    })
+}
+
+fn extract(video: &Path, dir: &Path) -> Result<PathBuf> {
+    let samples = clip::decode(video)?;
+    let name = video.file_stem().context("no file name")?.to_string_lossy();
+    let path = free_path(dir, &name, "wav")?;
+    write_wav(&path, &samples)?;
+    Ok(path)
+}
+
 pub(super) async fn pick(title: &str) -> Vec<PathBuf> {
     rfd::AsyncFileDialog::new()
         .set_title(title)
-        .add_filter("Audio", AUDIO)
+        .add_filter("Audio and video", &[AUDIO, VIDEO].concat())
         .pick_files()
         .await
         .unwrap_or_default()
@@ -168,4 +194,50 @@ pub(super) fn write_wav(path: &Path, samples: &[i16]) -> Result<()> {
     }
     writer.finalize()?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::process::Command;
+
+    #[test]
+    fn tells_videos_from_audio() {
+        assert!(is_video(Path::new("/clips/Funny.MP4")));
+        assert!(!is_video(Path::new("/clips/funny.mp3")));
+        assert!(!is_video(Path::new("/clips/mp4")));
+    }
+
+    #[test]
+    #[ignore = "needs ffmpeg"]
+    fn extracts_audio_from_videos() {
+        let dir = std::env::temp_dir().join("voicenote-videos");
+        let _ = fs::remove_dir_all(&dir);
+        fs::create_dir_all(&dir).unwrap();
+        for (extension, video, audio) in [
+            ("mp4", "libx264", "aac"),
+            ("mov", "libx264", "aac"),
+            ("mkv", "libx264", "aac"),
+            ("webm", "libvpx", "libopus"),
+        ] {
+            let path = dir.join(format!("clip {extension}.{extension}"));
+            let made = Command::new("ffmpeg")
+                .args(["-loglevel", "error", "-f", "lavfi", "-i", "testsrc=d=2"])
+                .args([
+                    "-f", "lavfi", "-i", "sine=d=2", "-c:v", video, "-c:a", audio,
+                ])
+                .arg(&path)
+                .status()
+                .unwrap();
+            assert!(made.success());
+            let samples = clip::decode(&extract(&path, &dir).unwrap()).unwrap();
+            let seconds = samples.len() as f32 / (CHANNELS as f32 * RATE as f32);
+            assert!((seconds - 2.0).abs() < 0.1, "{extension} is {seconds} s");
+            assert!(
+                samples
+                    .iter()
+                    .any(|&sample| clip::to_f32(sample).abs() > 0.05)
+            );
+        }
+    }
 }

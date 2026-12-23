@@ -47,8 +47,9 @@ pub use setup::Install;
 use tasks::{custom_fonts, families, load, off_thread, start_engine, start_tray};
 
 const AUDIO: &[&str] = &[
-    "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "caf", "mka", "webm",
+    "wav", "mp3", "ogg", "oga", "opus", "flac", "m4a", "aac", "caf", "mka",
 ];
+const VIDEO: &[&str] = &["mp4", "m4v", "mov", "mkv", "webm"];
 const UNDO_TIME: Duration = Duration::from_secs(4);
 
 pub fn run() -> iced::Result {
@@ -143,6 +144,7 @@ pub enum Message {
     PressFound,
     CloseSearch,
     Loaded(u64, Audio, Option<f32>),
+    Converted(u64, Result<PathBuf, String>),
     Press(u64),
     Release(u64),
     Hover(Option<u64>),

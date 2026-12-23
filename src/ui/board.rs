@@ -31,7 +31,7 @@ pub fn empty<'a>(fonts: Fonts) -> Element<'a, Message> {
             .on_press(message)
     };
     column![
-        text("Drop audio files here, or press Ctrl+O")
+        text("Drop audio or video files here, or press Ctrl+O")
             .size(NAME)
             .font(fonts.medium),
         row![

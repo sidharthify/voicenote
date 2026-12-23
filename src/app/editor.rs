@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use anyhow::Result;
 use iced::Task;
 
-use super::tasks::{load, off_thread, write_wav};
+use super::tasks::{off_thread, write_wav};
 use super::{App, Audio, Message, Playing};
 use crate::engine::clip::{self, Samples};
 use crate::engine::edit::{Edge, Edit, peaks};
@@ -185,18 +185,6 @@ impl App {
             (Origin::Pad(id), Some(Save::Replace)) => self.replace(id, path),
             _ => self.add(vec![path]),
         }
-    }
-
-    pub(super) fn replace(&mut self, id: u64, path: PathBuf) -> Task<Message> {
-        let Some(clip) = self.board.get_mut(id) else {
-            return Task::none();
-        };
-        clip.path = path;
-        clip.gain = None;
-        let task = load(clip);
-        self.audio.remove(&id);
-        self.save();
-        task
     }
 
     fn duplicate(&mut self, id: u64) -> Task<Message> {
