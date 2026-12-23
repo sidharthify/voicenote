@@ -69,6 +69,8 @@ pub(super) fn runtime_event(
             );
             (status == event::Status::Ignored || escape).then_some(Message::Key(event))
         }
+        Event::Window(window::Event::FileHovered(_)) => Some(Message::Dragging(true)),
+        Event::Window(window::Event::FilesHoveredLeft) => Some(Message::Dragging(false)),
         Event::Window(window::Event::FileDropped(path)) => Some(Message::Dropped(path)),
         Event::Window(window::Event::Resized(size)) => Some(Message::Resized(size)),
         Event::Window(window::Event::CloseRequested) => Some(Message::CloseRequested(window)),

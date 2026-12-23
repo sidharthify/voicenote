@@ -117,6 +117,7 @@ pub enum Message {
     ToggleAddMenu,
     OpenLink,
     LinkInput(String),
+    PasteLink(Option<String>),
     FetchLink,
     Download(download::Event),
     CloseLink,
@@ -130,6 +131,7 @@ pub enum Message {
     CloseSpeech,
     Picked(Vec<PathBuf>),
     Dropped(PathBuf),
+    Dragging(bool),
     OpenSearch,
     SearchInput(String),
     PressFound,
@@ -278,6 +280,7 @@ pub struct App {
     hovered: Option<u64>,
     panel: bool,
     add_menu: bool,
+    dragging: bool,
     search: Option<String>,
     link: Option<LinkState>,
     speech: Option<SpeechState>,
@@ -371,6 +374,7 @@ impl App {
             hovered: None,
             panel: false,
             add_menu: false,
+            dragging: false,
             search: None,
             link: None,
             speech: None,
@@ -419,6 +423,10 @@ impl App {
                 None,
                 fonts,
             ));
+        }
+        if self.dragging {
+            let text = "Drop it to add it to the board".to_owned();
+            layout = layout.push(ui::banner(text, None, None, fonts));
         }
         if let Some(link) = &self.link {
             layout = layout.push(

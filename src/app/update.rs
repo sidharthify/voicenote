@@ -3,7 +3,7 @@
 use std::path::PathBuf;
 
 use iced::widget::operation;
-use iced::{Task, font, window};
+use iced::{Task, clipboard, font, window};
 
 use super::editor;
 use super::tasks::{load, off_thread, pick, pick_font, save_replay, start_engine, start_tray};
@@ -31,13 +31,31 @@ impl super::App {
             Message::ToggleAddMenu => self.add_menu = !self.add_menu,
             Message::OpenLink => {
                 self.add_menu = false;
-                self.link.get_or_insert_default();
-                return operation::focus(ui::LINK_FIELD);
+                let link = self.link.get_or_insert_default();
+                let paste = if link.url.is_empty() {
+                    clipboard::read().map(Message::PasteLink)
+                } else {
+                    Task::none()
+                };
+                return Task::batch([operation::focus(ui::LINK_FIELD), paste]);
             }
             Message::LinkInput(url) => {
                 if let Some(link) = &mut self.link {
                     link.url = url;
                     link.error = None;
+                }
+            }
+            // a link that was just copied is almost always the one to add.
+            Message::PasteLink(copied) => {
+                let copied = copied.unwrap_or_default();
+                let copied = copied.trim();
+                if let Some(link) = &mut self.link
+                    && link.url.is_empty()
+                    && copied.starts_with("http")
+                    && !copied.contains(char::is_whitespace)
+                {
+                    link.url = copied.to_owned();
+                    return operation::select_all(ui::LINK_FIELD);
                 }
             }
             Message::FetchLink => {
@@ -85,7 +103,11 @@ impl super::App {
             Message::Spoken(spoken) => return self.spoken(spoken),
             Message::CloseSpeech => self.speech = None,
             Message::Picked(paths) => return self.add(paths),
-            Message::Dropped(path) => return self.add(vec![path]),
+            Message::Dropped(path) => {
+                self.dragging = false;
+                return self.add(vec![path]);
+            }
+            Message::Dragging(dragging) => self.dragging = dragging,
             Message::OpenSearch => {
                 self.settings = false;
                 self.search.get_or_insert_default();
