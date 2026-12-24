@@ -19,6 +19,9 @@ pub enum Edge {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Edit {
     pub length: f32,
+    // the clip's exact frame count. length is a rounded f32, so multiplying it
+    // back by the rate can land a frame past the end of a long clip.
+    frames: usize,
     pub start: f32,
     pub end: f32,
     pub fade_in: f32,
@@ -27,7 +30,7 @@ pub struct Edit {
 
 impl Edit {
     pub fn new(samples: &[i16]) -> Self {
-        Self::whole(samples.len() as f32 / (CHANNELS as f32 * RATE_F))
+        Self::whole(samples.len() / CHANNELS)
     }
 
     pub fn set(&mut self, edge: Edge, seconds: f32) {
@@ -41,12 +44,14 @@ impl Edit {
     }
 
     pub fn is_untouched(&self) -> bool {
-        *self == Self::whole(self.length)
+        *self == Self::whole(self.frames)
     }
 
-    fn whole(length: f32) -> Self {
+    fn whole(frames: usize) -> Self {
+        let length = frames as f32 / RATE_F;
         Self {
             length,
+            frames,
             start: 0.0,
             end: length,
             fade_in: 0.0,
@@ -55,14 +60,14 @@ impl Edit {
     }
 
     pub fn span(&self) -> Span {
-        let frames = |seconds: f32| (seconds * RATE_F).round() as usize;
+        let frames = |seconds: f32| ((seconds * RATE_F).round() as usize).min(self.frames);
         Span {
             start: frames(self.start),
             end: frames(self.end),
             fade_in: frames(self.fade_in),
             fade_out: frames(self.fade_out),
         }
-        .within(frames(self.length))
+        .within(self.frames)
     }
 
     // the kept part with its fades baked in, ready to be written out.
@@ -128,6 +133,16 @@ mod tests {
         edit.set(Edge::End, 9.0);
         assert_eq!(edit.end, 4.0);
         assert!(!edit.is_untouched());
+    }
+
+    #[test]
+    fn long_clips_keep_every_frame() {
+        // 128 s and a bit: its length as an f32 rounds back up to a frame the
+        // clip doesn't have, which used to panic while rendering.
+        let samples = vec![0; 12_288_014];
+        let edit = Edit::new(&samples);
+        assert_eq!(edit.span().end, samples.len() / 2);
+        assert_eq!(edit.render(&samples).len(), samples.len());
     }
 
     #[test]
